@@ -117,6 +117,7 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
     <a href="#sektor">Sektor</a>
     <a href="#screener">Screener</a>
     <a href="#jurnal">Jurnal</a>
+    <a href="#playbook">Playbook</a>
     <a href="#rutinitas">Rutinitas</a>
     <a href="#pengaturan">Pengaturan</a>
   </nav>
@@ -138,43 +139,71 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
     <div class="card"><div class="row"><h2>Kalender PnL</h2><span class="chips"><button class="btn sm" id="calPrev" aria-label="Bulan sebelumnya">‹</button><b id="calLbl" style="padding:6px"></b><button class="btn sm" id="calNext" aria-label="Bulan berikutnya">›</button></span></div><div class="cal" id="cal" style="margin-top:10px"></div></div>
     <div class="card"><h2>Disiplin terhadap checklist</h2><p class="note">Win rate trade yang semua checklist-nya terpenuhi dibanding yang tidak.</p><div id="ckStats" class="list"></div></div>
     <div class="card"><h2>Rincian</h2><div id="breakdown" class="list" style="margin-top:10px"></div></div>
+    <div class="card"><div class="row"><h2>Skor trader</h2><b id="tsVal" style="font-size:28px"></b></div><p class="note">Gabungan win rate, profit factor, drawdown, rasio win/loss, konsistensi bulanan dan kemampuan pulih.</p><div class="grid g2" style="gap:8px;align-items:center"><svg id="radar" viewBox="0 0 260 230" width="100%" height="230" role="img" aria-label="Skor trader"></svg><div id="tsList" class="list"></div></div></div>
     <div class="card"><div class="row"><h2>Target compounding</h2><span class="note" id="fcNote"></span></div><svg id="fcChart" width="100%" height="220" role="img" aria-label="Target versus aktual"></svg><p class="note" id="fcText"></p></div>
   </div>
 </section>
 
 <!-- MARKET -->
 <section class="view" id="v-market">
-  <div class="head"><div><h1 id="mTitle">Kondisi market</h1><p id="mSub">BTC, sentimen, data futures dan jadwal berita.</p></div><span class="sp"></span><button class="btn" id="mRefresh">Muat ulang</button></div>
+  <div class="head"><div><h1 id="mTitle">Kondisi market</h1><p id="mSub">BTC, sentimen, dominance, breadth, funding, OI, on-chain dan jadwal berita.</p></div><span class="sp"></span><button class="btn" id="mRefresh">Muat ulang</button></div>
   <div id="newsBanner"></div>
   <div class="grid g2">
-    <div class="card"><div class="row"><h2>BTC</h2><span class="note" id="btcTime"></span></div><div id="btcBox" class="list" style="margin-top:8px"><div class="empty">Memuat data BTC…</div></div></div>
-    <div class="card"><h2>Chart BTC</h2><div class="chips" style="margin:8px 0" id="btcTf"></div><svg id="btcChart" width="100%" height="260" role="img" aria-label="Chart BTC"></svg></div>
+    <div class="card"><div class="row"><h2>Kesimpulan BTC hari ini</h2><span class="note" id="btcTime"></span></div><div id="btcBox" class="list" style="margin-top:8px"><div class="empty">Memuat data BTC…</div></div></div>
+    <div class="card"><h2>Chart BTC</h2><div class="chips" style="margin:8px 0" id="btcTf"></div><svg id="btcChart" width="100%" height="280" role="img" aria-label="Chart BTC"></svg><p class="note">Garis kuning EMA 21, biru EMA 50, merah EMA 200. Garis putus-putus hijau = support, merah = resistance terdekat.</p></div>
+    <div class="card"><h2>Support &amp; resistance BTC per timeframe</h2><p class="note">Dari titik swing terakhir. Resistance batal kalau candle close di atasnya; support batal kalau close di bawahnya.</p><div id="srBox" class="list"></div></div>
     <div class="card"><h2>Fear &amp; Greed</h2><div id="fng" class="list" style="margin-top:8px"><div class="empty">Memuat…</div></div></div>
     <div class="card"><h2>Data futures BTC</h2><div id="futBox" class="list" style="margin-top:8px"><div class="empty">Memuat…</div></div></div>
+    <div class="card"><h2>BTC season atau altseason?</h2><div id="domBox" class="list" style="margin-top:8px"><div class="empty">Memuat…</div></div></div>
+    <div class="card"><h2>Market breadth</h2><p class="note">Berapa banyak koin yang sedang kuat. Dihitung dari scan screener terakhir.</p><div id="breadthBox" class="list"></div></div>
+    <div class="card"><h2>Funding rate ekstrem</h2><p class="note">Disetarakan ke per 8 jam. Positif tinggi = long terlalu ramai; negatif dalam = short terlalu ramai.</p><div class="grid g2" id="fundBox"></div></div>
+    <div class="card"><h2>Open interest paling bergerak (24 jam)</h2><p class="note">40 koin volume terbesar.</p><div id="oiBox" class="list"><div class="empty">Memuat…</div></div></div>
+    <div class="card"><h2>Korelasi ke BTC</h2><p class="note">72 jam terakhir (data scan). Korelasi dekat 1 = sering searah BTC. Beta 1,5 = kalau BTC gerak 1%, koin rata-rata gerak 1,5%.</p><div class="chips" id="corrTabs" style="margin-bottom:8px"></div><div id="corrBox" class="list"></div></div>
+    <div class="card"><h2>On-chain</h2><p class="note">Sumber: DefiLlama.</p><div id="chainBox" class="list"><div class="empty">Memuat…</div></div></div>
     <div class="card"><div class="row"><h2>Kalender berita 2027</h2><button class="btn sm" id="addEvent">Tambah</button></div><p class="note">Aturan: tidak ada order baru di H-1 dan hari H berita besar. Jam dalam WIB.</p><div id="events" class="list"></div></div>
     <div class="card"><h2>Pergerakan terbesar</h2><p class="note">Volume ≥ $3 juta, 24 jam.</p><div class="grid g2" id="movers"></div></div>
+    <div class="card"><h2>Data lain (sumber luar)</h2><p class="note">Data ini tidak tersedia gratis untuk dibaca otomatis, jadi dibuka di situs sumbernya.</p><div class="list">
+      <a href="https://www.coinglass.com/pro/futures/LiquidationHeatMap" target="_blank" rel="noopener">Liquidation heatmap (Coinglass)</a>
+      <a href="https://tokenomist.ai/" target="_blank" rel="noopener">Jadwal token unlock (Tokenomist)</a>
+      <a href="https://defillama.com/unlocks" target="_blank" rel="noopener">Token unlock (DefiLlama)</a>
+      <a href="https://app.nansen.ai/" target="_blank" rel="noopener">Akumulasi dan distribusi whale (Nansen)</a>
+      <a href="https://www.tradingview.com/chart/?symbol=CRYPTOCAP%3AUSDT.D" target="_blank" rel="noopener">USDT.D di TradingView</a>
+      <a href="https://www.tradingview.com/chart/?symbol=CRYPTOCAP%3ATOTAL3" target="_blank" rel="noopener">TOTAL3 di TradingView</a>
+    </div></div>
   </div>
 </section>
 
 <!-- SEKTOR -->
 <section class="view" id="v-sektor">
-  <div class="head"><div><h1>Rotasi sektor</h1><p>Rata-rata perubahan 24 jam per sektor, dari koin Binance USDT perpetual.</p></div><span class="sp"></span><button class="btn" id="sRefresh">Muat ulang</button></div>
-  <div class="card"><div id="sectorBars" class="list"><div class="empty">Memuat…</div></div></div>
+  <div class="head"><div><h1 id="secTitle">Rotasi sektor</h1><p>Rata-rata perubahan per sektor dari koin Binance USDT perpetual (volume ≥ $1 juta).</p></div><span class="sp"></span><button class="btn" id="sRefresh">Muat ulang</button></div>
+  <div class="grid g2">
+    <div class="card"><h2>Performa 24 jam</h2><svg id="secChart" width="100%" height="260" role="img" aria-label="Performa sektor"></svg><div class="chips" id="secLegend" style="margin-top:6px"></div><p class="note">Garis butuh data scan screener (rata-rata sama bobot per jam).</p></div>
+    <div class="card"><h2>Perubahan 24 jam</h2><div id="sectorBars" class="list"><div class="empty">Memuat…</div></div></div>
+  </div>
   <div class="grid g3" id="sectorCards" style="margin-top:14px"></div>
 </section>
 
 <!-- SCREENER -->
 <section class="view" id="v-screener">
-  <div class="head"><div><h1>Screener swing H4</h1><p id="scSub">EMA 50/200 H2 dibaca langsung dari data candle Binance, satu per satu.</p></div><span class="sp"></span>
+  <div class="head"><div><h1>Screener</h1><p id="scSub">Struktur (HH/HL), zona demand/supply, EMA dan rencana entry dibaca dari candle Binance, koin satu per satu.</p></div><span class="sp"></span>
+    <select id="scTF" aria-label="Timeframe struktur" style="width:auto"><option value="1h">Struktur H1</option><option value="4h">Struktur H4</option></select>
     <select id="scVol" aria-label="Volume minimum" style="width:auto"><option value="1e6">Vol ≥ $1 juta</option><option value="3e6" selected>Vol ≥ $3 juta</option><option value="15e6">Vol ≥ $15 juta</option></select>
     <button class="btn pri" id="scRun">Scan sekarang</button></div>
   <div id="scBanner"></div>
+  <div id="alertBox"></div>
   <div class="card" style="margin-bottom:14px">
     <div class="row" style="flex-wrap:wrap"><div class="chips" id="scFilter"></div><input id="scSearch" placeholder="Cari koin…" style="max-width:220px"></div>
-    <div id="scProg" class="note" style="margin-top:8px"></div>
+    <label class="ck" style="margin-top:8px;border:0;padding:4px 0"><input type="checkbox" id="scBtc"> Hanya yang searah BTC</label>
+    <div id="scProg" class="note" style="margin-top:4px"></div>
   </div>
-  <div class="card"><div class="scroll"><table id="scTable"><thead><tr><th>★</th><th class="name">Koin</th><th>Label</th><th class="n">Volume</th><th class="n">24j</th><th>H2</th><th class="n">Ke EMA50</th><th class="n">Range 1h</th><th class="n">5 hari</th><th>H4</th><th>Risk</th></tr></thead><tbody></tbody></table></div><div id="scEmpty" class="empty">Tekan "Scan sekarang" untuk mulai.</div></div>
-  <p class="note">Label otomatis hanya saringan awal. Selalu cek pola, zona dan RR sendiri di chart sebelum entry.</p>
+  <div class="card"><div class="scroll"><table id="scTable"><thead><tr><th>★</th><th class="name">Koin</th><th class="n">Harga</th><th class="n">1j</th><th class="n">24j</th><th>Struktur</th><th>Kondisi</th><th>Sinyal</th><th>Skor</th><th>H2 EMA</th><th class="n">RR</th><th class="n">Volume</th><th>Risk</th></tr></thead><tbody></tbody></table></div><div id="scEmpty" class="empty">Tekan "Scan sekarang" untuk mulai.</div></div>
+  <details class="card" style="margin-top:14px"><summary><b>Cara baca skor dan sinyal</b></summary><div class="list" style="margin-top:8px">
+    <div><b>Struktur</b><div class="note">Naik kuat = 2 higher high + 2 higher low berturut-turut. Turun kuat = 2 lower high + 2 lower low. CHoCH = struktur patah (close menembus low/high terakhir). BOS = high/low terakhir ditembus searah tren.</div></div>
+    <div><b>Zona</b><div class="note">Demand = bekas resistance yang sudah ditembus lalu jadi support (flip), atau higher low terakhir. Supply kebalikannya. Fresh = belum banyak dites.</div></div>
+    <div><b>Skor (maks 100)</b><div class="note">Struktur searah 25 (2HH/2HL) atau 15 · EMA50/200 H2 searah 15 · struktur H4 searah 10 · di sisi benar EMA200 H4 5 · posisi di zona: rejection 20, di zona 15, dekat 10 · zona fresh 5 · pullback menyempit 10 · RR ≥ 3 10. A+ ≥ 90, A ≥ 80, B ≥ 70.</div></div>
+    <div><b>Sinyal</b><div class="note">Entry = skor ≥ 80, harga di zona dan RR ≥ 3. Siap-siap = skor ≥ 65 dan harga di/dekat zona. Pantau = tren searah tapi belum di zona. Tetap tunggu candle konfirmasi sesuai trade plan.</div></div>
+  </div></details>
+  <p class="note">Sinyal otomatis hanya saringan awal, bukan perintah entry. Selalu cek pola, zona dan RR sendiri di chart.</p>
 </section>
 
 <!-- JURNAL -->
@@ -185,9 +214,17 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
     <label class="f">Tahun<select id="jYear"></select></label>
     <label class="f">Bulan<select id="jMonth"></select></label>
     <label class="f">Status<select id="jStatus"><option value="">Semua</option><option value="win">Win</option><option value="loss">Loss</option><option value="bep">BEP</option><option value="open">Open</option></select></label>
+    <label class="f">Setup<select id="jSetup"></select></label>
     <label class="f">Cari koin<input id="jSearch" placeholder="mis. BTC"></label>
   </div></div>
   <div class="card"><div class="scroll"><table class="stack" id="jTable"><thead><tr><th>Tanggal</th><th class="name">Koin</th><th>Posisi</th><th>Status</th><th>TF</th><th class="n">RR</th><th class="n">Risk $</th><th class="n">Net PnL</th><th class="n">R</th><th>Checklist</th><th>Catatan</th></tr></thead><tbody></tbody></table></div><div id="jEmpty" class="empty" hidden>Belum ada trade di filter ini.</div></div>
+</section>
+
+<!-- PLAYBOOK -->
+<section class="view" id="v-playbook">
+  <div class="head"><div><h1>Playbook</h1><p>Aturan tiap setup andalan, dengan hasilnya dihitung otomatis dari jurnal.</p></div><span class="sp"></span><button class="btn pri" id="pbAdd">+ Setup</button></div>
+  <div class="kpis" id="pbKpis"></div>
+  <div class="grid g3" id="pbCards"></div>
 </section>
 
 <!-- RUTINITAS -->
@@ -195,7 +232,8 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
   <div class="head"><div><h1>Rutinitas harian</h1><p id="rSub">Checklist pagi dan batas rugi supaya tidak trading impulsif.</p></div></div>
   <div id="rBanner"></div>
   <div class="grid g2">
-    <div class="card"><h2>Checklist pagi</h2><div id="rChecklist" class="list" style="margin-top:10px"></div></div>
+    <div class="card"><div class="row"><h2>Checklist pagi</h2><span id="rScore" class="tag"></span></div><div id="rChecklist" class="list" style="margin-top:10px"></div></div>
+    <div class="card"><div class="row"><h2>Kebiasaan harian</h2><button class="btn sm" id="hbEdit">Ubah</button></div><p class="note">Centang tiap hari. 7 hari terakhir.</p><div id="hbBox" class="list"></div></div>
     <div class="card"><h2>Batas hari ini</h2><div id="rGuard" class="list" style="margin-top:10px"></div></div>
     <div class="card"><h2>Kalkulator ukuran posisi</h2><p class="note">Rumus kamu: size = (risk − fee) ÷ SL%.</p><div class="form" id="calc"></div><div id="calcOut" class="list" style="margin-top:10px"></div></div>
     <div class="card"><h2>Aturan setup (trade plan)</h2><div id="rules" class="list" style="margin-top:10px"></div></div>
@@ -228,6 +266,7 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 <div class="toast" id="toast"></div>
 
 <script src="seed.js"></script>
+<script src="analysis.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
