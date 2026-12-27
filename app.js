@@ -772,6 +772,8 @@ async function checkAlerts() {
   } catch (e) {}
 }
 
+const SHOTS = [['img', 'Before (sebelum entry)'], ['imgR', 'Running (posisi jalan)'], ['imgA', 'After (kena TP / SL)']];
+const shotImg = u => { if (!/^https:\/\//.test(u || '')) return ''; const m = u.match(/tradingview\.com\/x\/([A-Za-z0-9]+)/); if (m) return `https://s3.tradingview.com/snapshots/${m[1][0].toLowerCase()}/${m[1]}.png`; if (/\.(png|jpe?g|webp|gif)(\?|$)/i.test(u) || /i\.imgur\.com|s3\.tradingview\.com/.test(u)) return u; const d = u.match(/drive\.google\.com\/(?:file\/d\/|open\?id=)([\w-]+)/); if (d) return `https://drive.google.com/thumbnail?id=${d[1]}&sz=w800`; return ''; };
 /* =========================================================
    JURNAL
    ========================================================= */
@@ -785,7 +787,7 @@ function renderJournal() {
   $('#jSub').textContent = `${list.length} trade · net ${usd(s.net)} · ${sgn(s.totR, 2)}R`;
   $('#jEmpty').hidden = list.length > 0;
   $('#jTable tbody').innerHTML = list.map(t => { const r = R(t), ck = (t.ck || []).filter(v => v != null), okN = ck.filter(Boolean).length; return `<tr class="click" data-id="${esc(t.id)}">
-    <td>${esc((t.entry || '').slice(0, 10))}</td><td class="name"><b>${esc(t.pair)}</b></td><td>${t.side === 'short' ? '<span class="tag r">Short</span>' : '<span class="tag g">Long</span>'}</td>
+    <td>${esc((t.entry || '').slice(0, 10))}</td><td class="name"><b>${esc(t.pair)}</b>${[t.img, t.imgR, t.imgA].filter(Boolean).length ? ` <span class="note" title="foto">📷${[t.img, t.imgR, t.imgA].filter(Boolean).length}</span>` : ''}</td><td>${t.side === 'short' ? '<span class="tag r">Short</span>' : '<span class="tag g">Long</span>'}</td>
     <td><span class="tag ${t.status === 'win' ? 'g' : t.status === 'loss' ? 'r' : t.status === 'open' ? 'k' : ''}">${esc((t.status || '').toUpperCase())}</span></td><td>${esc(t.tf)}</td>
     <td class="n">${t.rr ?? '–'}</td><td class="n">${t.risk != null ? n2(t.risk) : '–'}</td><td class="n ${cls(t.net)}">${t.status === 'open' ? '–' : usd(t.net)}</td><td class="n ${cls(r)}">${r == null || t.status === 'open' ? '–' : sgn(r, 2)}</td>
     <td>${ck.length ? `<span class="tag ${okN === ck.length ? 'g' : 'r'}">${okN}/${ck.length}</span>` : '–'}</td><td style="max-width:260px;overflow:hidden;text-overflow:ellipsis">${esc(t.note)}</td></tr>`; }).join('');
@@ -816,13 +818,20 @@ function tradeForm(t0) {
     <label class="f">Gross PnL (USD)<input name="gross" type="number" step="0.01" value="${t.gross ?? ''}"></label>
     <label class="f">Fee (USD)<input name="fee" type="number" step="0.01" value="${t.fee ?? ''}"></label>
     <label class="f">Net PnL (USD)<input name="net" type="number" step="0.01" value="${t.net ?? ''}" placeholder="otomatis: gross − fee"></label>
-    <label class="f">Link screenshot<input name="img" value="${esc(t.img || '')}" placeholder="https://…"></label>
   </div>
   <h3 style="margin:14px 0 8px">Checklist trade plan</h3><div class="grid g2" style="gap:6px">${CK.map((c, i) => `<label class="ck"><input type="checkbox" name="ck${i}" ${t.ck && t.ck[i] ? 'checked' : ''}> ${esc(c)}</label>`).join('')}</div>
   <label class="f" style="margin-top:12px">Analisis / catatan<textarea name="note" placeholder="Kenapa masuk, apa yang benar, apa yang salah">${esc(t.note || '')}</textarea></label>
-  ${t.img && /^https:\/\//.test(t.img) ? `<p><a href="${esc(t.img)}" target="_blank" rel="noopener">Lihat screenshot</a></p>` : ''}
+  <h3 style="margin:14px 0 4px">Foto chart</h3><p class="note">Di TradingView tekan ikon kamera 📷 → <b>Salin link</b>, lalu tempel di sini. Link gambar lain (Google Drive, Imgur) juga boleh.</p>
+  <div class="grid g3" style="gap:10px">${SHOTS.map(([k, l]) => `<div><label class="f">${l}<input name="${k}" value="${esc(t[k] || (k === 'img' ? '' : ''))}" placeholder="https://www.tradingview.com/x/…"></label><div class="shot" data-for="${k}"></div></div>`).join('')}</div>
+  <div id="tfR" class="note" style="margin-top:10px"></div>
   <div class="chips" style="margin-top:14px"><button class="btn pri" type="submit">Simpan</button>${isNew ? '' : '<button class="btn del" type="button" id="tfDel">Hapus</button>'}<button class="btn" type="button" id="tfCancel">Batal</button></div></form>`);
   const f = $('#tf');
+  const live = () => {
+    SHOTS.forEach(([k, l]) => { const u = shotImg(f.elements[k].value.trim()), box = f.querySelector(`.shot[data-for="${k}"]`); box.innerHTML = u ? `<a href="${esc(f.elements[k].value.trim())}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="${l}" loading="lazy" style="width:100%;max-height:170px;object-fit:cover;border-radius:8px;margin-top:6px;border:1px solid var(--line)" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'note',textContent:'Pratinjau tidak tersedia, link tetap tersimpan'}))"></a>` : ''; });
+    const n = f.elements.net.value !== '' ? +f.elements.net.value : f.elements.gross.value !== '' ? +f.elements.gross.value - (+f.elements.fee.value || 0) : null, rk = +f.elements.risk.value;
+    $('#tfR').innerHTML = n != null && rk ? `Hasil: <b class="${cls(n)}">${usd(n)} = ${sgn(n / rk, 2)}R</b> (net ÷ risk ${usd(rk)})` : 'R dihitung otomatis setelah PnL diisi.';
+  };
+  f.addEventListener('input', live); live();
   $('#tfCancel').onclick = () => dlg.close();
   if (!isNew) $('#tfDel').onclick = async () => { if (await ask('Hapus trade ' + t.pair + ' tanggal ' + t.entry.slice(0, 10) + '? Tidak bisa dikembalikan.', 'Hapus')) { delTrade(t.id); toast('Trade dihapus'); render(); } };
   f.onsubmit = e => {
@@ -830,14 +839,14 @@ function tradeForm(t0) {
     const g = n => f.elements[n].value, num = n => g(n) === '' ? null : +g(n);
     const old = t.ck || [];
     const nt = {id: t.id || 't' + Date.now().toString(36), pair: g('pair').trim().toUpperCase().replace(/USDT(\.P)?$/, ''), side: g('side'), status: g('status'), grade: g('grade'), entry: g('entry'), exit: g('exit'), tf: g('tf'), setup: g('setup'), strat: g('strat'), ex: g('ex'),
-      risk: num('risk'), rr: num('rr'), lev: g('lev'), gross: num('gross'), fee: num('fee'), net: num('net'), img: g('img').trim(), note: g('note'),
+      risk: num('risk'), rr: num('rr'), lev: g('lev'), gross: num('gross'), fee: num('fee'), net: num('net'), img: g('img').trim(), imgR: g('imgR').trim(), imgA: g('imgA').trim(), note: g('note'),
       ck: CK.map((c, i) => f.elements['ck' + i].checked ? true : (!isNew && old[i] == null ? null : false))};
     if (nt.net == null && nt.gross != null) nt.net = +(nt.gross - (nt.fee || 0)).toFixed(4);
     if (nt.status !== 'open' && nt.net == null) return toast('Isi Net PnL atau Gross PnL dulu');
     saveTrade(nt); dlg.close(); toast('Trade disimpan'); render();
   };
 }
-const CSV_COLS = ['id', 'entry', 'exit', 'pair', 'side', 'status', 'grade', 'tf', 'strat', 'ex', 'risk', 'rr', 'lev', 'gross', 'fee', 'net', 'note', 'img', 'setup'];
+const CSV_COLS = ['id', 'entry', 'exit', 'pair', 'side', 'status', 'grade', 'tf', 'strat', 'ex', 'risk', 'rr', 'lev', 'gross', 'fee', 'net', 'note', 'img', 'imgR', 'imgA', 'setup'];
 const toCSV = list => [CSV_COLS.concat(CK.map((c, i) => 'ck' + (i + 1))).join(',')].concat(list.map(t => CSV_COLS.map(k => t[k]).concat(CK.map((c, i) => t.ck ? t.ck[i] : '')).map(v => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(','))).join('\n');
 const download = (name, text, type) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); };
 $('#jExport').onclick = () => download('jurnal-' + localDay() + '.csv', '\ufeff' + toCSV(sortT(T)), 'text/csv');
