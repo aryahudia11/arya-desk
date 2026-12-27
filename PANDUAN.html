@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Panduan pasang Arya Trading Desk</title>
+<style>
+body{margin:0;font:16px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#fff;color:#0f1a16}
+main{max-width:760px;margin:0 auto;padding:24px 18px 60px}
+h1{font-size:28px;line-height:1.15;margin:0 0 6px}h2{font-size:20px;margin:32px 0 8px;padding-top:12px;border-top:2px solid #00a86b}
+ol li,ul li{margin:6px 0}code{background:#eef3f1;padding:2px 6px;border-radius:6px;overflow-wrap:anywhere}
+.box{background:#d9f5e9;border-radius:12px;padding:12px 14px;margin:12px 0}.warn{background:#ffd6e0}
+</style></head><body><main>
+<h1>Cara pasang Arya Trading Desk</h1>
+<p>Semua gratis. Kamu cukup melakukannya sekali di laptop, sekitar 20 menit. Setelah itu website bisa dibuka dari HP iPhone, Android, tablet dan laptop.</p>
+<div class="box"><b>Isi folder ini:</b> <code>index.html</code>, <code>app.js</code>, <code>seed.js</code> (135 trade 2026 kamu), <code>sw.js</code>, <code>manifest.webmanifest</code>, ikon, <code>apps-script.gs</code> (penghubung ke Google Sheet) dan panduan ini.</div>
+
+<h2>Langkah 1 — Ekstrak zip</h2>
+<p>Di laptop Windows 10: klik kanan file <code>arya-trading-desk.zip</code> → <b>Extract All</b>. Kamu akan punya folder <code>arya-trading-desk</code>.</p>
+
+<h2>Langkah 2 — Online-kan website (pilih salah satu)</h2>
+<p><b>Pilihan A: GitHub Pages (disarankan, gratis selamanya)</b></p>
+<ol>
+<li>Buat akun gratis di <code>github.com</code> (Sign up).</li>
+<li>Klik <b>+</b> di kanan atas → <b>New repository</b>. Nama: <code>arya-desk</code>. Pilih <b>Public</b>. Klik <b>Create repository</b>.</li>
+<li>Di halaman repository, klik link <b>uploading an existing file</b>. Seret <b>semua file di dalam folder</b> (bukan foldernya) ke kotak upload. Klik <b>Commit changes</b>.</li>
+<li>Buka <b>Settings</b> → <b>Pages</b>. Di <b>Branch</b> pilih <code>main</code> dan folder <code>/ (root)</code> → <b>Save</b>.</li>
+<li>Tunggu 1–2 menit. Alamat website kamu: <code>https://USERNAME.github.io/arya-desk/</code>.</li>
+</ol>
+<div class="box warn">Repository Public berarti kode dan file <code>seed.js</code> (data trade 2026) bisa dilihat orang yang tahu alamatnya. Kalau tidak mau, hapus isi <code>seed.js</code> setelah data sudah masuk ke Google Sheet (langkah 3), atau pakai Pilihan B.</div>
+<p><b>Pilihan B: Netlify (gratis, bisa private dari mesin pencari)</b></p>
+<ol>
+<li>Buat akun gratis di <code>netlify.com</code>.</li>
+<li>Buka <code>app.netlify.com/drop</code>, lalu seret <b>folder</b> <code>arya-trading-desk</code> ke halaman itu.</li>
+<li>Website langsung online di alamat seperti <code>https://nama-acak.netlify.app</code>. Ubah nama di <b>Site configuration → Change site name</b>.</li>
+</ol>
+<p>Mau domain sendiri (misalnya <code>aryadesk.com</code>)? Beli domain sekitar Rp150 ribu/tahun, lalu sambungkan di Settings → Pages (GitHub) atau Domain management (Netlify). Ini opsional. Tanpa domain pun website tetap jalan selamanya.</p>
+
+<h2>Langkah 3 — Sambungkan ke Google Sheet (supaya jurnal sama di semua perangkat)</h2>
+<ol>
+<li>Buka Google Sheet kamu (boleh "Dashboard Performance 2026" atau buat Sheet baru, misalnya "Jurnal 2027").</li>
+<li>Menu <b>Extensions → Apps Script</b>. Hapus kode yang ada, lalu tempel seluruh isi file <code>apps-script.gs</code>.</li>
+<li>Di baris <code>const KUNCI = 'ganti-dengan-kunci-rahasiamu';</code> ganti dengan kata rahasia milikmu, misalnya <code>arya-swing-2027-xyz</code>. Jangan bagikan ke orang lain.</li>
+<li>Klik <b>Save</b> (ikon disket).</li>
+<li>Klik <b>Deploy → New deployment</b> → ikon roda gigi → <b>Web app</b>. Isi: Execute as = <b>Me</b>, Who has access = <b>Anyone</b>. Klik <b>Deploy</b>.</li>
+<li>Google minta izin: klik <b>Authorize access</b> → pilih akunmu → <b>Advanced</b> → <b>Go to … (unsafe)</b> → <b>Allow</b>. Ini aman karena skripnya milikmu sendiri.</li>
+<li>Salin <b>Web app URL</b> (diawali <code>https://script.google.com/macros/s/…/exec</code>).</li>
+<li>Buka website kamu → <b>Pengaturan</b> → tempel link itu dan kunci rahasia → <b>Sambungkan</b>. Kalau Sheet masih kosong, 135 trade 2026 akan otomatis dikirim. Akan muncul tab baru <b>Jurnal App</b> dan <b>Meta App</b> di Sheet-mu.</li>
+<li>Di HP dan tablet: buka website yang sama → Pengaturan → isi link dan kunci yang sama → Sambungkan. Selesai, semua perangkat memakai data yang sama.</li>
+</ol>
+<div class="box">"Who has access: Anyone" hanya berarti link itu bisa dipanggil. Tanpa kunci rahasia, data tidak bisa dibaca atau diubah.</div>
+<p>Kalau suatu saat kamu mengubah kode Apps Script: Deploy → <b>Manage deployments</b> → edit → Version: <b>New version</b> → Deploy. Link tetap sama.</p>
+
+<h2>Langkah 4 — Pasang seperti aplikasi di HP</h2>
+<ul>
+<li><b>iPhone / iPad:</b> buka website di Safari → tombol Bagikan → <b>Tambahkan ke Layar Utama</b>.</li>
+<li><b>Android:</b> buka di Chrome → menu ⋮ → <b>Tambahkan ke layar utama</b> / <b>Instal aplikasi</b>.</li>
+<li><b>Windows 10:</b> buka di Chrome atau Edge → ikon instal di bilah alamat, atau cukup simpan sebagai bookmark.</li>
+</ul>
+
+<h2>Cara pakai harian</h2>
+<ol>
+<li><b>Rutinitas:</b> isi checklist pagi. Halaman ini memberi tahu apakah hari ini boleh trading (berita, loss beruntun, batas −2R harian / −5R mingguan).</li>
+<li><b>Market:</b> cek arah BTC (H1, H2, H4, 1D), Fear &amp; Greed, funding, OI dan jadwal berita.</li>
+<li><b>Screener:</b> tekan <b>Scan sekarang</b>. Semua koin dibaca satu per satu dari data candle Binance, termasuk EMA 50/200 H2 dan H4. Klik koin untuk melihat chart dan menghitung ukuran posisi.</li>
+<li><b>Jurnal:</b> <b>+ Trade</b> saat entry (status Open), lalu edit saat selesai (Win/Loss/BEP + PnL dari Binance).</li>
+<li><b>Dashboard:</b> pilih tahun 2027. Semua angka dihitung otomatis dari jurnal.</li>
+</ol>
+
+<h2>Kalau ada masalah</h2>
+<ul>
+<li><b>Market/Screener "Gagal memuat data Binance":</b> jaringanmu mungkin memblokir binance.com. Coba data seluler atau ubah DNS ke 1.1.1.1.</li>
+<li><b>Status "Belum tersinkron":</b> perubahan tersimpan di perangkat dan akan dikirim otomatis saat internet kembali.</li>
+<li><b>Ganti HP / browser:</b> isi lagi link dan kunci di Pengaturan, data langsung ditarik dari Sheet.</li>
+<li><b>Cadangan:</b> Pengaturan → <b>Unduh cadangan (JSON)</b>, sebulan sekali.</li>
+</ul>
+<p>Label di Screener hanya saringan awal. Keputusan entry tetap dari pengecekan chart kamu sendiri sesuai trade plan.</p>
+</main></body></html>
