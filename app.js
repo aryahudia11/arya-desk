@@ -377,7 +377,7 @@ async function renderMarket(force) {
     $('#srBox').innerHTML = [['1h', 'H1'], ['4h', 'H4'], ['1d', '1D'], ['1w', '1W']].map(([tf, l]) => { const r = BTC.SR[tf]; const d = x => x ? pct((x / r.c - 1) * 100, 1) : ''; return `<div class="row" style="align-items:flex-start"><b style="width:36px">${l}</b><span style="flex:1"><span class="dn">Resistance ${r.res ? '$' + price(r.res[0]) + '–' + price(r.res[1]) : '–'}</span> <span class="note">${r.res ? d(r.res[0]) : ''}</span><br><span class="up">Support ${r.sup ? '$' + price(r.sup[0]) + '–' + price(r.sup[1]) : '–'}</span> <span class="note">${r.sup ? d(r.sup[1]) : ''}</span></span></div>`; }).join('');
     drawBTCChart();
   } catch (e) { $('#btcBox').innerHTML = apiErr(e); }
-  loadFNG(); loadFut(); loadMovers(); loadDom(); renderBreadth(); loadFunding(); loadOI(); renderCorr(); loadChain();
+  loadFNG(); loadFut(); loadUnlocks(); loadMovers(); loadDom(); renderBreadth(); loadFunding(); loadOI(); renderCorr(); loadChain();
 }
 const apiErr = e => `<div class="banner r" style="margin:0">Gagal memuat data (${esc(e.message)}). Cek koneksi internet. Kalau jaringanmu memblokir binance.com, coba data seluler atau DNS lain.</div>`;
 function drawBTCChart() {
@@ -421,14 +421,50 @@ async function loadFNG() {
       <p class="note">Sumber: alternative.me. Takut ekstrem sering muncul dekat dasar, tapi bukan sinyal entry sendiri.</p>`;
   } catch (e) { $('#fng').innerHTML = '<div class="note">Fear &amp; Greed tidak bisa dimuat sekarang.</div>'; }
 }
+// Top trader (akun besar) Binance: pengganti gratis data whale.
+async function topTrader(sym) {
+  if (await probe()) return null;
+  const h = await getJ(`${API}/futures/data/topLongShortPositionRatio?symbol=${sym}&period=1h&limit=25`, 600000);
+  if (!h || !h.length) return null;
+  const now = +h[h.length - 1].longShortRatio, prev = +h[0].longShortRatio, lp = +h[h.length - 1].longAccount * 100, ch = (now / prev - 1) * 100;
+  const txt = ch > 5 ? 'Akun besar menambah long dalam 24 jam (tanda akumulasi).' : ch < -5 ? 'Akun besar mengurangi long / menambah short dalam 24 jam (tanda distribusi).' : 'Posisi akun besar relatif tetap dalam 24 jam.';
+  return {now, prev, ch, lp, txt};
+}
+// Jadwal token unlock (cliff) 30 hari dari dataset terbuka DefiLlama. File besar, jadi disimpan 12 jam.
+async function unlocks(force) {
+  const c = LS.get('unl', null);
+  if (!force && c && Date.now() - c.t < 12 * 3600e3) return c.d;
+  const j = await (await fetch('https://defillama-datasets.llama.fi/emissionsIndex')).json(), now = Date.now() / 1000, out = [];
+  (j.data || []).forEach(x => {
+    const tp = x.tokenPrice && x.tokenPrice[0]; if (!tp || !tp.symbol) return;
+    const ev = (x.events || []).filter(e => e.unlockType === 'cliff' && e.timestamp > now && e.timestamp < now + 30 * 86400);
+    if (!ev.length) return;
+    const tok = ev.reduce((a, e) => a + (e.noOfTokens || []).reduce((p, q) => p + (+q || 0), 0), 0), usd = tok * (+tp.price || 0);
+    if (usd < 2e5) return;
+    out.push({s: String(tp.symbol).toUpperCase(), n: x.name, d: ev[0].timestamp * 1000, usd, pct: x.circSupply ? tok / x.circSupply * 100 : null});
+  });
+  out.sort((a, b) => a.d - b.d);
+  LS.set('unl', {t: Date.now(), d: out});
+  return out;
+}
+const unlockOf = b => { const c = LS.get('unl', null); if (!c) return null; const k = b.replace(/^1000+|^1M/, ''); return c.d.find(u => u.s === k && u.d - Date.now() < 14 * 864e5 && (u.pct == null || u.pct >= 1)) || null; };
+async function loadUnlocks(force) {
+  const box = $('#unlBox'); if (!box) return;
+  try {
+    const l = await unlocks(force), tk = LS.get('exinfo', null), onB = new Set(tk ? tk.d.map(x => x.b.replace(/^1000+|^1M/, '')) : []);
+    const rows = l.slice().sort((a, b) => b.usd - a.usd).slice(0, 15).sort((a, b) => a.d - b.d);
+    box.innerHTML = rows.length ? `<div class="scroll"><table><thead><tr><th>Tanggal</th><th class="name">Koin</th><th class="n">Nilai</th><th class="n">% beredar</th></tr></thead><tbody>${rows.map(u => { const d = new Date(u.d), days = Math.ceil((u.d - Date.now()) / 864e5); return `<tr><td>${d.getDate()} ${MON[d.getMonth()]} <span class="note">(${days} hari lagi)</span></td><td class="name"><b>${esc(u.s)}</b>${onB.has(u.s) ? ' <span class="tag">Binance</span>' : ''}<br><span class="note">${esc(u.n)}</span></td><td class="n">${big(u.usd)}</td><td class="n ${u.pct >= 2 ? 'dn' : ''}">${u.pct == null ? '–' : n2(u.pct, 2) + '%'}</td></tr>`; }).join('')}</tbody></table></div><p class="note">Unlock besar (≥ 2% dari beredar) sering menekan harga beberapa hari sebelum dan sesudahnya. Di Screener koin seperti ini ditandai ⚠️. Sumber: DefiLlama, diperbarui tiap 12 jam.</p>` : '<div class="note">Tidak ada unlock besar dalam 30 hari.</div>';
+  } catch (e) { box.innerHTML = '<div class="note">Jadwal unlock tidak bisa dimuat sekarang.</div>'; }
+}
 async function loadFut() {
   try {
     if (await probe()) { $('#futBox').innerHTML = FUT_NOTE; return; }
-    const [pi, oiH, ls, tk] = await Promise.all([
+    const [pi, oiH, ls, tk, tt] = await Promise.all([
       getJ(API + '/fapi/v1/premiumIndex?symbol=BTCUSDT', 60000),
       getJ(API + '/futures/data/openInterestHist?symbol=BTCUSDT&period=4h&limit=7', 300000),
       getJ(API + '/futures/data/globalLongShortAccountRatio?symbol=BTCUSDT&period=4h&limit=1', 300000),
-      getJ(API + '/futures/data/takerlongshortRatio?symbol=BTCUSDT&period=4h&limit=1', 300000)
+      getJ(API + '/futures/data/takerlongshortRatio?symbol=BTCUSDT&period=4h&limit=1', 300000),
+      topTrader('BTCUSDT').catch(() => null)
     ]);
     const fr = +pi.lastFundingRate * 100, oiNow = +oiH[oiH.length - 1].sumOpenInterestValue, oiOld = +oiH[0].sumOpenInterestValue, lsr = +ls[0].longShortRatio, tr = +tk[0].buySellRatio, oiCh = (oiNow / oiOld - 1) * 100;
     const item = (k, v, note) => `<div class="row"><span>${k}</span><b>${v}</b></div><div class="note" style="margin-top:-6px">${note}</div>`;
@@ -437,7 +473,8 @@ async function loadFut() {
       item('Funding rate', `<span class="${fr > 0.03 ? 'dn' : fr < 0 ? 'up' : ''}">${sgn(fr, 4)}%</span>`, fr > 0.03 ? 'Positif tinggi: long ramai, rawan flush ke bawah.' : fr < 0 ? 'Negatif: short ramai, rawan short squeeze.' : 'Normal.') +
       item('Open interest', big(oiNow), `24 jam ${pct(oiCh, 1)}. ${oiCh > 2 && pc > 0 ? 'OI naik + harga naik: long baru masuk, tren ada tenaga.' : oiCh > 2 && pc < 0 ? 'OI naik + harga turun: short baru masuk.' : oiCh < -2 ? 'OI turun: posisi ditutup, gerakan kurang bertenaga.' : 'Datar: belum ada posisi baru yang meyakinkan.'}`) +
       item('Rasio akun long/short', n2(lsr, 2), lsr > 1.5 ? 'Akun long jauh lebih banyak: hati-hati turun mendadak.' : lsr < 0.8 ? 'Akun short lebih banyak.' : 'Seimbang.') +
-      item('Rasio taker beli/jual (4j)', n2(tr, 2), tr > 1 ? 'Pembeli agresif lebih banyak.' : 'Penjual agresif lebih banyak.');
+      item('Rasio taker beli/jual (4j)', n2(tr, 2), tr > 1 ? 'Pembeli agresif lebih banyak.' : 'Penjual agresif lebih banyak.') +
+      (tt ? item('Top trader long/short (pengganti whale)', `${n2(tt.now, 2)} <span class="note">${n2(tt.lp, 0)}% long</span>`, `24 jam ${pct(tt.ch, 1)}. ${tt.txt}`) : '');
   } catch (e) { $('#futBox').innerHTML = apiErr(e); }
 }
 async function cryptoTickers() {
@@ -618,6 +655,7 @@ async function runScan() {
     const [info, tk, kb] = await Promise.all([exInfo(), tickers(true), klines('BTCUSDT', '1h', 500)]);
     const ok = new Map(info.filter(isCrypto).map(x => [x.s, x]));
     const list = tk.filter(t => ok.has(t.symbol) && +t.quoteVolume >= min).map(t => ({s: t.symbol, b: ok.get(t.symbol).b, v: +t.quoteVolume, ch: +t.priceChangePercent, ob: ok.get(t.symbol).ob})).sort((a, b) => b.v - a.v);
+    unlocks().catch(() => {});
     const btcR = AD.rets(kb.slice(-73)), btcT = kb[kb.length - 1].t;
     const rows = await pool(list, 6, async x => {
       const k1 = await retry(() => klines(x.s, '1h', 500)); if (k1.length < 120) throw new Error('data kurang');
@@ -672,7 +710,7 @@ function drawScan() {
   const now = Date.now();
   tb.innerHTML = rows.slice(0, 400).map(r => { const s = SIG[r.sig], ti = tier(r.v), isNew = r.ob && now - r.ob < 90 * 864e5, sideTxt = r.side === 1 ? 'LONG' : r.side === -1 ? 'SHORT' : ''; return `<tr class="click" data-s="${esc(r.s)}">
     <td><button class="btn sm ghost" data-w="${esc(r.b)}" aria-label="Watchlist">${W.includes(r.b) ? '★' : '☆'}</button></td>
-    <td class="name"><b>${esc(r.b)}</b>${isNew ? ' <span class="tag y">baru</span>' : ''}</td>
+    <td class="name"><b>${esc(r.b)}</b>${isNew ? ' <span class="tag y">baru</span>' : ''}${(u => u ? ` <span class="tag r" title="Token unlock ${new Date(u.d).toLocaleDateString('id-ID')}">⚠️ unlock ${Math.max(0, Math.ceil((u.d - Date.now()) / 864e5))} hari</span>` : '')(unlockOf(r.b))}</td>
     <td class="n">${price(r.p)}</td><td class="n ${cls(r.ch1)}">${pct(r.ch1)}</td><td class="n ${cls(r.ch)}">${pct(r.ch)}</td>
     <td>${stCell(r)}</td>
     <td><span class="tag ${zsCls(r.zs.code)}">${esc(r.zs.txt)}</span>${r.zs.dist != null && !['rej', 'in', 'broken'].includes(r.zs.code) ? `<br><span class="note">${n2(r.zs.dist, 1)} ATR</span>` : ''}</td>
@@ -716,6 +754,8 @@ async function coinDetail(sym, tf) {
       ${item('Jarak ke zona', a.zs.dist != null ? (a.zs.dist <= 0 ? 'Di dalam zona' : n2(a.zs.dist, 2) + ' ATR') : '–', `ATR ${n2(a.atrPct, 2)}% per candle`)}
       ${item('EMA', `H2 ${a.t2.up == null ? '–' : a.t2.up ? '50 > 200' : '50 < 200'}`, `Harga vs EMA21 H1 ${pct(a.t1.d21)} · vs EMA200 H4 ${pct(a.t4.d200)}`)}
       ${item('Struktur H4', esc(a.st4.s))}
+      ${(u => u ? item('Token unlock', `<span class="dn">⚠️ ${new Date(u.d).toLocaleDateString('id-ID', {day: 'numeric', month: 'short'})}</span>`, `${big(u.usd)}${u.pct != null ? ' · ' + n2(u.pct, 2) + '% dari beredar' : ''}`) : '')(unlockOf(r.b))}
+      <div id="cdWhale"></div>
     </div><div class="list">
       <h3>Rencana otomatis</h3>
       ${pl ? item('Entry', price(pl.entry)) + item('Stop loss', `<span class="dn">${price(pl.sl)}</span>`, `${n2(pl.slPct, 2)}% dari entry`) + item('Take profit', `<span class="up">${price(pl.tp)}</span>`, pl.proj ? 'Proyeksi 3R (belum ada swing di atas)' : 'Swing high/low berikutnya') + item('RR', `<span class="${pl.rr >= 3 ? 'up' : 'dn'}">${n2(pl.rr, 2)}</span>`) : '<p class="note">Belum ada rencana (struktur sideways atau zona belum jelas).</p>'}
@@ -731,6 +771,7 @@ async function coinDetail(sym, tf) {
   $$('#dlgBody [data-tf]').forEach(b => b.onclick = () => coinDetail(sym, b.dataset.tf));
   $('#cdWatch').onclick = () => { toggleWatch(r.b); $('#cdWatch').textContent = W.includes(r.b) ? '★ Di watchlist' : '☆ Watchlist'; drawScan(); };
   $('#cdAlert').onclick = () => alertForm(r.b, sym, a.t1.c, pl);
+  topTrader(sym).then(tt => { const el = $('#cdWhale'); if (el && tt) el.innerHTML = item('Top trader', `${n2(tt.now, 2)} <span class="note">(${n2(tt.lp, 0)}% long)</span>`, `24 jam ${pct(tt.ch, 1)}. ${tt.txt}`); }).catch(() => {});
   $('#cdLog').onclick = () => { const g = n => parseFloat(($('#cdCalc [name=' + n + ']') || {}).value) || null; const e = g('e'), sl = g('sl'); tradeForm({pair: r.b, side: e && sl && sl > e ? 'short' : 'long', rr: calcState.rr ? +calcState.rr.toFixed(2) : null, risk: calcState.risk ? +calcState.risk.toFixed(2) : null, status: 'open', tf: 'H1', setup: 'h1', grade: a.grade === 'A+' ? 'A+' : a.grade === 'B' || a.grade === 'A' ? 'B' : '', note: `Screener: ${a.st.s}, ${a.zs.txt}, skor ${a.score}. Entry ${e ? price(e) : '-'} SL ${sl ? price(sl) : '-'} TP ${g('tp') ? price(g('tp')) : '-'}`}); };
 }
 let calcState = {};
