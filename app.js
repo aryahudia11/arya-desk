@@ -115,9 +115,23 @@ async function getJ(url, ttl = 0) {
   cache[url] = {t: Date.now(), d};
   return d;
 }
-const klines = (sym, tf, lim = 300) => getJ(`${API}/fapi/v1/klines?symbol=${sym}&interval=${tf}&limit=${lim}`, 60000).then(a => a.map(k => ({t: k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[7]})));
-const tickers = () => getJ(API + '/fapi/v1/ticker/24hr', 60000);
+// Kalau fapi.binance.com diblokir provider, pakai data Binance Spot (data-api.binance.vision).
+const SPOT = 'https://data-api.binance.vision';
+let SPOTMODE = false;
+const probe = () => probe.p || (probe.p = (async () => { try { const c = new AbortController(); setTimeout(() => c.abort(), 6000); const r = await fetch(API + '/fapi/v1/time', {cache: 'no-store', signal: c.signal}); SPOTMODE = !r.ok; } catch (e) { SPOTMODE = true; } return SPOTMODE; })());
+const FUT_NOTE = '<div class="note">Data futures (funding, OI, long/short) tidak bisa dimuat: <b>fapi.binance.com diblokir provider internetmu</b>. Aktifkan DNS aman Cloudflare di chrome://settings/security, lalu muat ulang.</div>';
+const spotBanner = () => SPOTMODE ? '<div class="banner y"><b>Mode cadangan: data Binance Spot.</b><span>Server Binance Futures diblokir di jaringanmu, jadi chart dibaca dari pasangan spot (polanya hampir sama). Koin yang hanya ada di futures tidak ikut. Untuk data futures lengkap, aktifkan DNS aman Cloudflare di chrome://settings/security.</span></div>' : '';
+const klines = async (sym, tf, lim = 300) => (await probe(), SPOTMODE ? getJ(`${SPOT}/api/v3/klines?symbol=${sym}&interval=${tf}&limit=${Math.min(lim, 1000)}`, 60000) : getJ(`${API}/fapi/v1/klines?symbol=${sym}&interval=${tf}&limit=${lim}`, 60000)).then(a => a.map(k => ({t: k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[7]})));
+const tickers = async (fresh) => (await probe(), getJ(SPOTMODE ? SPOT + '/api/v3/ticker/24hr' : API + '/fapi/v1/ticker/24hr', fresh ? 0 : 60000));
+const tick1 = async sym => (await probe(), getJ((SPOTMODE ? SPOT + '/api/v3' : API + '/fapi/v1') + '/ticker/24hr?symbol=' + sym, 30000));
+const priceAll = async () => (await probe(), getJ((SPOTMODE ? SPOT + '/api/v3' : API + '/fapi/v1') + '/ticker/price', 0));
+const STABLE = /^(USDC|FDUSD|TUSD|USDP|BUSD|DAI|EUR|AEUR|EURI|USD1|XUSD|BFUSD|USDE|PYUSD|RLUSD|UST|PAX|GBP|TRY|BRL)$/;
 async function exInfo() {
+  if (await probe()) {
+    const tk = await tickers();
+    return tk.filter(t => t.symbol.endsWith('USDT') && +t.quoteVolume > 0).map(t => ({s: t.symbol, b: t.symbol.slice(0, -4), ut: '', st: '', ob: 0}))
+      .filter(x => !STABLE.test(x.b) && !/(UP|DOWN|BULL|BEAR)$/.test(x.b));
+  }
   const c = LS.get('exinfo', null);
   if (c && Date.now() - c.t < 6 * 3600e3) return c.d;
   const j = await getJ(API + '/fapi/v1/exchangeInfo');
@@ -319,7 +333,7 @@ async function loadBTC(force) {
     const sup = st.piv.filter(p => p.type === 'L' && p.p < c).sort((x, y) => y.p - x.p)[0] || null;
     SR[tf] = {res: res && [res.p - 0.25 * a, res.p], sup: sup && [sup.p, sup.p + 0.25 * a], c};
   }
-  const tk = await getJ(API + '/fapi/v1/ticker/24hr?symbol=BTCUSDT', 30000);
+  const tk = await tick1('BTCUSDT');
   const k4 = K['4h'], atrNow = AD.atr(k4, 14), atrLong = AD.atr(k4, 100);
   BTC = {t: Date.now(), K, T, ST, SR, price: +tk.lastPrice, chg: +tk.priceChangePercent, vol: atrLong ? atrNow / atrLong : 1,
     ch7: (K['1d'][K['1d'].length - 1].c / K['1d'][K['1d'].length - 8].c - 1) * 100};
@@ -341,7 +355,8 @@ function btcVerdict(b) {
 const stTag = s => `<span class="tag ${s.startsWith('Naik') ? 'g' : s.startsWith('Turun') ? 'r' : 'y'}">${esc(s)}</span>`;
 async function renderMarket(force) {
   const ns = newsStatus();
-  $('#newsBanner').innerHTML = `<div class="banner ${ns.block ? 'r' : 'g'}"><b>${ns.block ? 'Tidak ada order baru hari ini.' : 'Tidak ada berita besar hari ini atau besok.'}</b><span>${esc(ns.txt)}</span></div>`;
+  probe().then(() => { const el = $('#spotBanM'); if (el) el.innerHTML = spotBanner(); });
+  $('#newsBanner').innerHTML = `<div id="spotBanM"></div><div class="banner ${ns.block ? 'r' : 'g'}"><b>${ns.block ? 'Tidak ada order baru hari ini.' : 'Tidak ada berita besar hari ini atau besok.'}</b><span>${esc(ns.txt)}</span></div>`;
   renderEvents();
   $('#btcTf').innerHTML = TFS.map(([t, l]) => `<button class="chip ${t === btcTf ? 'on' : ''}" data-tf="${t}">${l}</button>`).join('');
   try {
@@ -408,6 +423,7 @@ async function loadFNG() {
 }
 async function loadFut() {
   try {
+    if (await probe()) { $('#futBox').innerHTML = FUT_NOTE; return; }
     const [pi, oiH, ls, tk] = await Promise.all([
       getJ(API + '/fapi/v1/premiumIndex?symbol=BTCUSDT', 60000),
       getJ(API + '/futures/data/openInterestHist?symbol=BTCUSDT&period=4h&limit=7', 300000),
@@ -470,6 +486,7 @@ function renderBreadth() {
 }
 async function loadFunding() {
   try {
+    if (await probe()) { $('#fundBox').innerHTML = FUT_NOTE; return; }
     const [pi, fi, l] = await Promise.all([getJ(API + '/fapi/v1/premiumIndex', 120000), getJ(API + '/fapi/v1/fundingInfo', 3600e3).catch(() => []), cryptoTickers()]);
     const iv = Object.fromEntries((fi || []).map(x => [x.symbol, x.fundingIntervalHours || 8])), vol = new Map(l.filter(t => t.v >= 1e6).map(t => [t.s, t]));
     const rows = pi.filter(x => vol.has(x.symbol)).map(x => { const h = iv[x.symbol] || 8, r = +x.lastFundingRate * 100; return {b: vol.get(x.symbol).b, r8: r * 8 / h, h, ch: vol.get(x.symbol).ch}; });
@@ -480,6 +497,7 @@ async function loadFunding() {
 }
 async function loadOI() {
   try {
+    if (await probe()) { $('#oiBox').innerHTML = FUT_NOTE; return; }
     const l = (await cryptoTickers()).sort((a, b) => b.v - a.v).slice(0, 40);
     const rows = (await pool(l, 5, async x => { const h = await getJ(`${API}/futures/data/openInterestHist?symbol=${x.s}&period=1h&limit=25`, 600000); const a = +h[0].sumOpenInterestValue, z = +h[h.length - 1].sumOpenInterestValue; return {...x, oi: z, oiCh: (z / a - 1) * 100}; })).filter(r => r && !r.err);
     const mean = r => r.oiCh > 0 && r.ch > 0 ? 'Long baru masuk' : r.oiCh > 0 && r.ch < 0 ? 'Short baru masuk' : r.oiCh < 0 && r.ch > 0 ? 'Short ditutup (squeeze)' : 'Long ditutup';
@@ -546,7 +564,7 @@ const SECT = {
   'Exchange': 'BNB OKB CRO GT KCS LEO BGB'
 };
 const SEC_OF = {}; Object.entries(SECT).forEach(([k, v]) => v.split(' ').forEach(c => SEC_OF[c] = SEC_OF[c] || k));
-const SEC_ALL = {}; Object.entries(SECT).forEach(([k, v]) => v.split(' ').forEach(c => (SEC_ALL[c] = SEC_ALL[c] || []).push(k)));
+const SEC_ALL = {}; Object.entries(SECT).forEach(([k, v]) => v.split(' ').forEach(c => [c, c.replace(/^1000+|^1M/, '')].forEach((x, j) => { if (j && x === c) return; (SEC_ALL[x] = SEC_ALL[x] || []).push(k); })));
 const PAL = ['#00a86b', '#2f6bff', '#e5484d', '#e0a100', '#8e4ec6', '#12a594', '#d6409f', '#f76b15', '#6e56cf', '#889096', '#0091ff'];
 async function renderSector(force) {
   try {
@@ -597,7 +615,7 @@ async function runScan() {
   const min = +$('#scVol').value, tf = $('#scTF').value, btn = $('#scRun'); btn.disabled = true; btn.textContent = 'Scanning…';
   try {
     $('#scProg').textContent = 'Mengambil daftar koin…';
-    const [info, tk, kb] = await Promise.all([exInfo(), getJ(API + '/fapi/v1/ticker/24hr', 0), klines('BTCUSDT', '1h', 500)]);
+    const [info, tk, kb] = await Promise.all([exInfo(), tickers(true), klines('BTCUSDT', '1h', 500)]);
     const ok = new Map(info.filter(isCrypto).map(x => [x.s, x]));
     const list = tk.filter(t => ok.has(t.symbol) && +t.quoteVolume >= min).map(t => ({s: t.symbol, b: ok.get(t.symbol).b, v: +t.quoteVolume, ch: +t.priceChangePercent, ob: ok.get(t.symbol).ob})).sort((a, b) => b.v - a.v);
     const btcR = AD.rets(kb.slice(-73)), btcT = kb[kb.length - 1].t;
@@ -629,7 +647,8 @@ function renderScreener() {
   const sc = LS.get('scan', null);
   $('#scFilter').innerHTML = [['aktif', 'Semua sinyal'], ['entry', 'Entry'], ['siap', 'Siap-siap'], ['pantau', 'Pantau'], ['long', 'Long'], ['short', 'Short'], ['watch', '★ Watchlist'], ['all', 'Semua koin']].map(([k, l]) => `<button class="chip ${k === scFilter ? 'on' : ''}" data-f="${k}">${l}</button>`).join('');
   const v = btcVerdict(BTC), ns = newsStatus();
-  $('#scBanner').innerHTML = `<div class="banner ${v.c}"><b>Filter BTC: ${esc(v.label)}.</b> ${esc(v.txt)} <span class="note">${ns.block ? '· ' + esc(ns.txt) + ' → tidak ada order baru.' : ''}</span></div>`;
+  probe().then(() => { const el = $('#spotBanS'); if (el) el.innerHTML = spotBanner(); });
+  $('#scBanner').innerHTML = `<div id="spotBanS"></div><div class="banner ${v.c}"><b>Filter BTC: ${esc(v.label)}.</b> ${esc(v.txt)} <span class="note">${ns.block ? '· ' + esc(ns.txt) + ' → tidak ada order baru.' : ''}</span></div>`;
   if (!BTC) loadBTC().then(() => cur === 'screener' && renderScreener()).catch(() => {});
   if (sc) { $('#scProg').textContent = `Scan terakhir ${new Date(sc.t).toLocaleString('id-ID', {dateStyle: 'medium', timeStyle: 'short'})} · ${sc.rows.length} koin (vol ≥ ${big(sc.min)}, struktur ${sc.tf === '4h' ? 'H4' : 'H1'})${sc.failed && sc.failed.length ? ' · gagal: ' + sc.failed.join(', ') : ''}.`; if (sc.tf) $('#scTF').value = sc.tf; }
   renderAlerts();
@@ -764,7 +783,7 @@ $('#alertBox').onclick = e => { const b = e.target.closest('[data-al]'); if (!b)
 async function checkAlerts() {
   if (!AL.length) return;
   try {
-    const px = await getJ(API + '/fapi/v1/ticker/price', 0), m = Object.fromEntries(px.map(x => [x.symbol, +x.price]));
+    const px = await priceAll(), m = Object.fromEntries(px.map(x => [x.symbol, +x.price]));
     const hit = AL.filter(a => m[a.s] != null && (a.dir === 'up' ? m[a.s] >= a.p : m[a.s] <= a.p));
     if (!hit.length) return;
     hit.forEach(a => { const msg = `${a.b} ${a.dir === 'up' ? 'naik ke' : 'turun ke'} ${price(m[a.s])} (alert ${price(a.p)})${a.n ? ' · ' + a.n : ''}`; toast('🔔 ' + msg); try { if ('Notification' in window && Notification.permission === 'granted') new Notification('Alert ' + a.b, {body: msg, icon: 'icon-192.png'}); } catch (e) {} });
