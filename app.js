@@ -672,7 +672,7 @@ async function pool(items, n, fn, prog) {
   return out;
 }
 const retry = async (f, n = 3) => { for (let a = 0; a < n; a++) { try { return await f(); } catch (e) { if (a === n - 1) throw e; await new Promise(r => setTimeout(r, 700 * (a + 1))); } } };
-const slim = (x, a) => ({s: x.s, b: x.b, v: x.v, ch: x.ch, ob: x.ob, p: a.t1.c, side: a.side, st: {s: a.st.s, brk: a.st.brk, dir: a.st.dir, strong: a.st.strong}, st4: a.st4,
+const slim = (x, a) => ({s: x.s, b: x.b, v: x.v, ch: x.ch, ob: x.ob, tfi: x.tfi, p: a.t1.c, side: a.side, st: {s: a.st.s, brk: a.st.brk, dir: a.st.dir, strong: a.st.strong}, st4: a.st4,
   zs: {txt: a.zs.txt, code: a.zs.code, dist: a.zs.dist}, z: a.z && {top: a.z.top, bot: a.z.bot, kind: a.z.kind, tests: a.z.tests, fresh: a.z.fresh}, pl: a.pl, score: a.score, grade: a.grade, sig: a.sig, why: a.why,
   cp: a.cp && {bars: a.cp.bars, pattern: a.cp.pattern, ok: a.cp.ok}, t2up: a.t2.up, d21: a.t1.d21, d21h4: a.t4.d21, atrPct: a.atrPct, pb: a.pb.ok});
 async function runScan() {
@@ -681,8 +681,9 @@ async function runScan() {
   try {
     $('#scProg').textContent = 'Mengambil daftar koin…';
     const [info, tk, kb] = await Promise.all([exInfo(), tickers(true), klines('BTCUSDT', '1h', 500)]);
-    const ok = new Map(info.filter(isCrypto).map(x => [x.s, x]));
-    const list = tk.filter(t => ok.has(t.symbol) && +t.quoteVolume >= min).map(t => ({s: t.symbol, b: ok.get(t.symbol).b, v: +t.quoteVolume, ch: +t.priceChangePercent, ob: ok.get(t.symbol).ob})).sort((a, b) => b.v - a.v);
+    const tradfi = $('#scTradfi').checked; LS.set('tradfi', tradfi);
+    const ok = new Map(info.filter(x => tradfi || isCrypto(x)).map(x => [x.s, x]));
+    const list = tk.filter(t => ok.has(t.symbol) && +t.quoteVolume >= min).map(t => ({s: t.symbol, b: ok.get(t.symbol).b, v: +t.quoteVolume, ch: +t.priceChangePercent, ob: ok.get(t.symbol).ob, tfi: !isCrypto(ok.get(t.symbol))})).sort((a, b) => b.v - a.v);
     unlocks().catch(() => {});
     const btcR = AD.rets(kb.slice(-73)), btcT = kb[kb.length - 1].t;
     const rows = await pool(list, 6, async x => {
@@ -710,6 +711,7 @@ async function runScan() {
   drawScan();
 }
 function renderScreener() {
+  $('#scTradfi').checked = LS.get('tradfi', false);
   const sc = LS.get('scan', null);
   $('#scFilter').innerHTML = [['aktif', 'Semua sinyal'], ['pola', '📐 Pola ✅ ≥18 jam'], ['entry', 'Entry'], ['siap', 'Siap-siap'], ['pantau', 'Pantau'], ['long', 'Long'], ['short', 'Short'], ['watch', '★ Watchlist'], ['all', 'Semua koin']].map(([k, l]) => `<button class="chip ${k === scFilter ? 'on' : ''}" data-f="${k}">${l}</button>`).join('');
   const v = btcVerdict(BTC), ns = newsStatus();
@@ -740,7 +742,7 @@ function drawScan() {
   const now = Date.now();
   tb.innerHTML = rows.slice(0, 400).map(r => { const s = SIG[r.sig], ti = tier(r.v), isNew = r.ob && now - r.ob < 90 * 864e5, sideTxt = r.side === 1 ? 'LONG' : r.side === -1 ? 'SHORT' : ''; return `<tr class="click" data-s="${esc(r.s)}">
     <td><button class="btn sm ghost" data-w="${esc(r.b)}" aria-label="Watchlist">${W.includes(r.b) ? '★' : '☆'}</button></td>
-    <td class="name"><b>${esc(r.b)}</b>${isNew ? ' <span class="tag y">baru</span>' : ''}${(u => u ? ` <span class="tag r" title="Token unlock ${new Date(u.d).toLocaleDateString('id-ID')}">⚠️ unlock ${Math.max(0, Math.ceil((u.d - Date.now()) / 864e5))} hari</span>` : '')(unlockOf(r.b))}</td>
+    <td class="name"><b>${esc(r.b)}</b>${r.tfi ? ' <span class="tag" style="background:rgba(155,107,255,.18);color:#b99bff">Saham/komoditas</span>' : ''}${isNew ? ' <span class="tag y">baru</span>' : ''}${(u => u ? ` <span class="tag r" title="Token unlock ${new Date(u.d).toLocaleDateString('id-ID')}">⚠️ unlock ${Math.max(0, Math.ceil((u.d - Date.now()) / 864e5))} hari</span>` : '')(unlockOf(r.b))}</td>
     <td class="n">${price(r.p)}</td><td class="n ${cls(r.ch1)}">${pct(r.ch1)}</td><td class="n ${cls(r.ch)}">${pct(r.ch)}</td>
     <td>${stCell(r)}</td>
     <td><span class="tag ${zsCls(r.zs.code)}">${esc(r.zs.txt)}</span>${r.zs.dist != null && !['rej', 'in', 'broken'].includes(r.zs.code) ? `<br><span class="note">${n2(r.zs.dist, 1)} ATR</span>` : ''}</td>
