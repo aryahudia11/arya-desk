@@ -138,6 +138,40 @@
     // garis tren pola (untuk digambar): dari candle ekstrem ke candle terakhir yang close
     return {ok, bars: m, from: {i: k.length - 1 - n + ext, p: ys[0]}, slope};
   };
+  // Kompresi: candle sejak puncak (long) / lembah (short) terakhir sampai sekarang, lalu nama polanya dari kemiringan garis atas & bawah.
+  const compression = (k, side, a, maxBars = 72) => {
+    const L = k.length - 1, seg = k.slice(Math.max(0, L - maxBars), L);
+    if (seg.length < 12 || !a) return {bars: 0, pattern: 'Belum ada', ok: false};
+    let ext = 0;
+    seg.forEach((x, i) => { if (side === 1 ? x.h >= seg[ext].h : x.l <= seg[ext].l) ext = i; });
+    const w = seg.slice(ext), off = L - seg.length + ext;
+    if (w.length < 6) return {bars: w.length, pattern: 'Baru mulai', ok: false};
+    const fit = ys => { const m = ys.length, xm = (m - 1) / 2, ym = ys.reduce((p, q) => p + q, 0) / m; let nu = 0, de = 0; ys.forEach((y, i) => { nu += (i - xm) * (y - ym); de += (i - xm) ** 2; }); const sl = nu / de; return {sl, b: ym - sl * xm}; };
+    const fh = fit(w.map(x => x.h)), fl = fit(w.map(x => x.l)), sH = fh.sl / a, sL = fl.sl / a, flat = 0.025;
+    const rng = Math.max(...w.map(x => x.h)) - Math.min(...w.map(x => x.l)), half = Math.floor(w.length / 2);
+    const r = q => Math.max(...q.map(x => x.h)) - Math.min(...q.map(x => x.l));
+    const tight = r(w.slice(half)) <= r(w.slice(0, half)) * 1.1;
+    let pattern;
+    const fH = Math.abs(sH) < flat, fL = Math.abs(sL) < flat;
+    if (fH && fL) pattern = 'Rectangle (range)';
+    else if (side === 1) {
+      if (sH < 0 && sL < 0) pattern = sH < sL - flat ? 'Falling wedge' : 'Bull flag';
+      else if (fH && sL > 0) pattern = 'Ascending triangle';
+      else if (sH < 0 && sL > 0) pattern = 'Symmetrical triangle';
+      else if (sH < 0 && fL) pattern = 'Descending triangle';
+      else pattern = 'Naik bertahap (bukan kompresi)';
+    } else {
+      if (sH > 0 && sL > 0) pattern = sL > sH + flat ? 'Rising wedge' : 'Bear flag';
+      else if (fL && sH < 0) pattern = 'Descending triangle';
+      else if (sH < 0 && sL > 0) pattern = 'Symmetrical triangle';
+      else if (sL > 0 && fH) pattern = 'Ascending triangle';
+      else pattern = 'Turun bertahap (bukan kompresi)';
+    }
+    const valid = !/bukan/.test(pattern);
+    const ok = valid && w.length >= 18 && rng <= 8 * a && tight;
+    return {bars: w.length, pattern, ok, valid, tight, rngAtr: rng / a,
+      lines: {i0: off, i1: L - 1, h0: fh.b, h1: fh.b + fh.sl * (w.length - 1), l0: fl.b, l1: fl.b + fl.sl * (w.length - 1)}};
+  };
   const plan = (k, st, z, a, side) => {
     if (!z) return null;
     const c = k[k.length - 1].c;
@@ -185,17 +219,18 @@
     const zs = side ? zoneStatus(kS, z, a, side) : {txt: 'Sideways', code: 'none'};
     const pb = side ? pullback(kS, side) : {ok: false};
     const pl = side ? plan(kS, st, z, a, side) : null;
+    const cp = side ? compression(kS, side, a) : {bars: 0, pattern: '–', ok: false};
     // skor 0-100
     let sc = 0; const why = [];
     const add = (v, t) => { sc += v; if (v > 0) why.push(t); };
     if (side) {
-      add(st.dir === side ? (st.strong ? 25 : 15) : 0, st.strong ? (side === 1 ? '2 HH + 2 HL' : '2 LH + 2 LL') : 'Struktur searah');
-      add(t2.up === (side === 1) ? 15 : 0, side === 1 ? 'EMA50 > EMA200 (H2)' : 'EMA50 < EMA200 (H2)');
-      add(stH4.dir === side ? 10 : 0, 'Struktur H4 searah');
+      add(st.dir === side ? (st.strong ? 20 : 12) : 0, st.strong ? (side === 1 ? '2 HH + 2 HL' : '2 LH + 2 LL') : 'Struktur searah');
+      add(t2.up === (side === 1) ? 10 : 0, side === 1 ? 'EMA50 > EMA200 (H2)' : 'EMA50 < EMA200 (H2)');
+      add(stH4.dir === side ? 5 : 0, 'Struktur H4 searah');
       add(t4.e200 != null && (side === 1 ? t4.c > t4.e200 : t4.c < t4.e200) ? 5 : 0, 'Di sisi benar EMA200 H4');
       add({rej: 20, in: 15, near: 10, toward: 4}[zs.code] || 0, zs.txt);
       add(z && z.fresh && ['rej', 'in', 'near'].includes(zs.code) ? 5 : 0, 'Zona fresh');
-      add(pb.ok ? 10 : 0, 'Pullback rapi / menyempit');
+      add(cp.ok ? 25 : (cp.valid && cp.bars >= 12) ? 12 : pb.ok ? 6 : 0, cp.ok ? `Kompresi ${cp.pattern} ${cp.bars} jam` : 'Pullback menyempit');
       add(pl && pl.rr >= 3 ? 10 : 0, 'RR ≥ 3');
       if (zs.code === 'broken') sc = Math.min(sc, 40);
       if (Math.abs(t1.d21 || 0) > 8) sc -= 10;
@@ -204,13 +239,14 @@
     const grade = sc >= 90 ? 'A+' : sc >= 80 ? 'A' : sc >= 70 ? 'B' : sc >= 55 ? 'C' : '–';
     let sig = 'skip';
     if (side && st.dir === side) {
-      if (sc >= 80 && (zs.code === 'rej' || zs.code === 'in') && pl && pl.rr >= 3) sig = 'entry';
-      else if (sc >= 65 && ['rej', 'in', 'near', 'toward'].includes(zs.code)) sig = 'siap';
+      // fokus pola: Entry wajib kompresi rapi ≥ 18 jam (flag/wedge/triangle/range) di zona
+      if (sc >= 80 && cp.ok && (zs.code === 'rej' || zs.code === 'in') && pl && pl.rr >= 3) sig = 'entry';
+      else if (sc >= 60 && cp.valid && cp.bars >= 12 && ['rej', 'in', 'near', 'toward'].includes(zs.code)) sig = 'siap';
       else if (sc >= 50) sig = 'pantau';
     }
     return {side, st: {s: st.s, dir: st.dir, strong: st.strong, brk: st.brk, highs: st.highs, lows: st.lows, since: st.since},
-      st4: {s: stH4.s, dir: stH4.dir}, t1, t2, t4, atr: a, atrPct: a / t1.c * 100, z, zs, pb: {ok: pb.ok, bars: pb.bars}, pl, score: sc, grade, sig, why};
+      st4: {s: stH4.s, dir: stH4.dir}, t1, t2, t4, atr: a, atrPct: a / t1.c * 100, z, zs, pb: {ok: pb.ok, bars: pb.bars}, cp, pl, score: sc, grade, sig, why};
   };
-  root.AD = {ema, atr, agg, swings, structure, zoneFor, zoneStatus, pullback, plan, pearson, rets, trendEMA, analyze};
+  root.AD = {ema, atr, agg, swings, structure, zoneFor, zoneStatus, pullback, compression, plan, pearson, rets, trendEMA, analyze};
   if (typeof module !== 'undefined') module.exports = root.AD;
 })(typeof window !== 'undefined' ? window : globalThis);

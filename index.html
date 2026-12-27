@@ -85,6 +85,7 @@ svg text{fill:var(--mute);font-size:11px}
 
 /* modal */
 dialog{border:0;border-radius:16px;padding:0;background:var(--card);color:var(--ink);width:min(760px,96vw);max-height:92vh}
+@media(min-width:1100px){dialog{width:min(1080px,92vw)}}
 dialog::backdrop{background:rgba(0,0,0,.5)}
 .mh{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--card);z-index:2}
 .mb{padding:16px;overflow:auto}
@@ -264,12 +265,12 @@ main,.bar,nav.tabs{max-width:none}
     <label class="ck" style="margin-top:8px;border:0;padding:4px 0"><input type="checkbox" id="scBtc"> Hanya yang searah BTC</label>
     <div id="scProg" class="note" style="margin-top:4px"></div>
   </div>
-  <div class="card"><div class="scroll"><table id="scTable"><thead><tr><th>★</th><th class="name">Koin</th><th class="n">Harga</th><th class="n">1j</th><th class="n">24j</th><th>Struktur</th><th>Kondisi</th><th>Sinyal</th><th>Skor</th><th>H2 EMA</th><th class="n">RR</th><th class="n">Volume</th><th>Risk</th></tr></thead><tbody></tbody></table></div><div id="scEmpty" class="empty">Tekan "Scan sekarang" untuk mulai.</div></div>
+  <div class="card"><div class="scroll"><table id="scTable"><thead><tr><th>★</th><th class="name">Koin</th><th class="n">Harga</th><th class="n">1j</th><th class="n">24j</th><th>Struktur</th><th>Kondisi</th><th>Pola · kompresi</th><th>Sinyal</th><th>Skor</th><th>H2 EMA</th><th class="n">RR</th><th class="n">Volume</th><th>Risk</th></tr></thead><tbody></tbody></table></div><div id="scEmpty" class="empty">Tekan "Scan sekarang" untuk mulai.</div></div>
   <details class="card" style="margin-top:14px"><summary><b>Cara baca skor dan sinyal</b></summary><div class="list" style="margin-top:8px">
     <div><b>Struktur</b><div class="note">Naik kuat = 2 higher high + 2 higher low berturut-turut. Turun kuat = 2 lower high + 2 lower low. CHoCH = struktur patah (close menembus low/high terakhir). BOS = high/low terakhir ditembus searah tren.</div></div>
     <div><b>Zona</b><div class="note">Demand = bekas resistance yang sudah ditembus lalu jadi support (flip), atau higher low terakhir. Supply kebalikannya. Fresh = belum banyak dites.</div></div>
-    <div><b>Skor (maks 100)</b><div class="note">Struktur searah 25 (2HH/2HL) atau 15 · EMA50/200 H2 searah 15 · struktur H4 searah 10 · di sisi benar EMA200 H4 5 · posisi di zona: rejection 20, di zona 15, dekat 10 · zona fresh 5 · pullback menyempit 10 · RR ≥ 3 10. A+ ≥ 90, A ≥ 80, B ≥ 70.</div></div>
-    <div><b>Sinyal</b><div class="note">Entry = skor ≥ 80, harga di zona dan RR ≥ 3. Siap-siap = skor ≥ 65 dan harga di/dekat zona. Pantau = tren searah tapi belum di zona. Tetap tunggu candle konfirmasi sesuai trade plan.</div></div>
+    <div><b>Skor (maks 100)</b><div class="note">Struktur searah 20 (2HH/2HL) atau 12 · EMA50/200 H2 searah 10 · struktur H4 searah 5 · di sisi benar EMA200 H4 5 · posisi di zona: rejection 20, di zona 15, dekat 10 · zona fresh 5 · <b>pola kompresi ≥ 18 jam (flag/wedge/triangle/range) 25</b>, pola 12–17 jam 12 · RR ≥ 3 10. A+ ≥ 90, A ≥ 80, B ≥ 70.</div></div>
+    <div><b>Sinyal</b><div class="note">Entry = skor ≥ 80, <b>pola kompresi ✅ ≥ 18 jam</b>, harga di zona dan RR ≥ 3. Siap-siap = skor ≥ 60, pola sudah terbentuk ≥ 12 jam dan harga di/dekat zona. Pantau = tren searah tapi belum di zona. Tetap tunggu candle konfirmasi sesuai trade plan.</div></div>
   </div></details>
   <p class="note">Sinyal otomatis hanya saringan awal, bukan perintah entry. Selalu cek pola, zona dan RR sendiri di chart.</p>
 </section>
@@ -293,6 +294,7 @@ main,.bar,nav.tabs{max-width:none}
   <div class="head"><div><h1>Playbook</h1><p>Aturan tiap setup andalan, dengan hasilnya dihitung otomatis dari jurnal.</p></div><span class="sp"></span><button class="btn pri" id="pbAdd">+ Setup</button></div>
   <div class="kpis" id="pbKpis"></div>
   <div class="grid g3" id="pbCards"></div>
+  <div class="grid" style="margin-top:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,600px),1fr))"><div class="card"><h2>Pola yang paling sering menang</h2><p class="note">Dihitung dari semua trade selesai di jurnal.</p><div id="pbPola"></div></div><div class="card"><h2>Riwayat kemenangan terakhir</h2><p class="note">12 trade menang terbaru. Klik untuk membuka detail dan fotonya.</p><div id="pbWins"></div></div></div>
 </section>
 
 <!-- RUTINITAS -->

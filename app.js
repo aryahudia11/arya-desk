@@ -336,14 +336,14 @@ function newsStatus(day = wibDay()) {
   const next = ev.find(e => e.d > day);
   return {block: false, txt: next ? 'Berita besar berikutnya: ' + next.n + ', ' + fmtDay(next.d) + ' ' + next.t + ' WIB' : 'Tidak ada berita besar terjadwal'};
 }
-const TFS = [['1h', 'H1', 499], ['4h', 'H4', 300], ['1d', '1D', 300], ['1w', '1W', 200]];
+const TFS = [['15m', 'M15', 300], ['30m', 'M30', 300], ['1h', 'H1', 499], ['4h', 'H4', 300], ['1d', '1D', 300], ['1w', '1W', 200]];
 let BTC = null, btcTf = '1h';
 async function loadBTC(force) {
   if (!force && BTC && Date.now() - BTC.t < 120000) return BTC;
   const K = {}, T = {}, ST = {}, SR = {};
   await Promise.all(TFS.map(async ([tf, , lim]) => { K[tf] = await klines('BTCUSDT', tf, lim); }));
   K['2h'] = AD.agg(K['1h'], 2);
-  for (const tf of ['1h', '2h', '4h', '1d', '1w']) {
+  for (const tf of ['15m', '30m', '1h', '2h', '4h', '1d', '1w']) {
     const k = K[tf]; T[tf] = AD.trendEMA(k); const st = AD.structure(k, tf === '1w' || tf === '1d' ? 2 : 3); ST[tf] = st;
     const c = k[k.length - 1].c, a = AD.atr(k) || c * 0.01;
     const res = st.piv.filter(p => p.type === 'H' && p.p > c).sort((x, y) => x.p - y.p)[0] || null;
@@ -389,7 +389,7 @@ async function renderMarket(force) {
     if (st.curL >= 3) tips.push(`Kamu sedang ${st.curL} loss beruntun: istirahat dulu.`);
     $('#btcBox').innerHTML = `<div class="row"><b style="font-size:28px">$${price(BTC.price)}</b><span><span class="${cls(BTC.chg)}">${pct(BTC.chg, 2)} 24j</span> · <span class="${cls(BTC.ch7)}">${pct(BTC.ch7, 1)} 7h</span></span></div>
       <div class="banner ${v.c}" style="margin:0"><b>${esc(v.label)}</b><span>${esc(v.txt)}</span></div>
-      <div class="scroll"><table><thead><tr><th>TF</th><th>Struktur</th><th>EMA 21</th><th>EMA 50/200</th></tr></thead><tbody>${[['1h', 'H1'], ['4h', 'H4'], ['1d', '1D'], ['1w', '1W']].map(([tf, l]) => { const s = BTC.ST[tf], t = BTC.T[tf]; return `<tr><td><b>${l}</b></td><td>${stTag(s.s)}${s.brk ? ` <span class="note">${esc(s.brk)}</span>` : ''}</td><td>${t.d21 == null ? '–' : `<span class="${cls(t.d21)}">${t.d21 > 0 ? 'Di atas' : 'Di bawah'} ${pct(t.d21)}</span>`}</td><td>${t.up == null ? '–' : `<span class="tag ${t.up ? 'g' : 'r'}">${t.up ? '50 > 200' : '50 < 200'}</span>`}</td></tr>`; }).join('')}</tbody></table></div>
+      <div class="scroll"><table><thead><tr><th>TF</th><th>Struktur</th><th>EMA 21</th><th>EMA 50/200</th></tr></thead><tbody>${[['15m', 'M15'], ['30m', 'M30'], ['1h', 'H1'], ['4h', 'H4'], ['1d', '1D'], ['1w', '1W']].map(([tf, l]) => { const s = BTC.ST[tf], t = BTC.T[tf]; return `<tr${tf.endsWith('m') ? ' style="opacity:.75"' : ''}><td><b>${l}</b>${tf.endsWith('m') ? ' <span class="note">info</span>' : ''}</td><td>${stTag(s.s)}${s.brk ? ` <span class="note">${esc(s.brk)}</span>` : ''}</td><td>${t.d21 == null ? '–' : `<span class="${cls(t.d21)}">${t.d21 > 0 ? 'Di atas' : 'Di bawah'} ${pct(t.d21)}</span>`}</td><td>${t.up == null ? '–' : `<span class="tag ${t.up ? 'g' : 'r'}">${t.up ? '50 > 200' : '50 < 200'}</span>`}</td></tr>`; }).join('')}</tbody></table></div>
       <p class="note">${esc(v.plan)} Volatilitas H4: ${BTC.vol > 1.4 ? 'tinggi' : BTC.vol < 0.7 ? 'rendah' : 'normal'} (ATR ${n2(BTC.vol, 2)}× rata-rata).</p>
       <h3>Saran aksi</h3><ul style="margin:0;padding-left:18px">${tips.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`;
     $('#srBox').innerHTML = [['1h', 'H1'], ['4h', 'H4'], ['1d', '1D'], ['1w', '1W']].map(([tf, l]) => { const r = BTC.SR[tf]; const d = x => x ? pct((x / r.c - 1) * 100, 1) : ''; return `<div class="row" style="align-items:flex-start"><b style="width:36px">${l}</b><span style="flex:1"><span class="dn">Resistance ${r.res ? '$' + price(r.res[0]) + '–' + price(r.res[1]) : '–'}</span> <span class="note">${r.res ? d(r.res[0]) : ''}</span><br><span class="up">Support ${r.sup ? '$' + price(r.sup[0]) + '–' + price(r.sup[1]) : '–'}</span> <span class="note">${r.sup ? d(r.sup[1]) : ''}</span></span></div>`; }).join('');
@@ -418,6 +418,7 @@ function drawCandles(svg, k, o = {}) {
   ks.forEach((x, i) => { const up = x.c >= x.o, col = up ? 'var(--up)' : 'var(--dn)'; g += `<line x1="${sx(i)}" x2="${sx(i)}" y1="${sy(x.h)}" y2="${sy(x.l)}" stroke="${col}"/><rect x="${sx(i) - cw * .35}" y="${Math.min(sy(x.o), sy(x.c))}" width="${Math.max(1, cw * .7)}" height="${Math.max(1, Math.abs(sy(x.o) - sy(x.c)))}" fill="${col}"/>`; });
   const span = hi - lo;
   E.forEach(([n, a]) => { let seg = [], segs = []; a.slice(st).forEach((v, i) => { if (v == null || v > hi + span * 0.15 || v < lo - span * 0.15) { if (seg.length > 1) segs.push(seg); seg = []; } else seg.push(sx(i).toFixed(1) + ',' + Math.max(0, Math.min(h - 14, sy(v))).toFixed(1)); }); if (seg.length > 1) segs.push(seg); segs.forEach(sg => g += `<polyline points="${sg.join(' ')}" fill="none" stroke="${EMA_COL[n] || '#888'}" stroke-width="1.6"/>`); });
+  (o.segs || []).forEach(q => { const a0 = q.i0 - st, a1 = q.i1 - st; if (a1 < 0) return; g += `<line x1="${sx(Math.max(0, a0))}" y1="${sy(q.p0 + (q.p1 - q.p0) * (Math.max(0, a0) - a0) / ((a1 - a0) || 1))}" x2="${sx(a1)}" y2="${sy(q.p1)}" stroke="${q.col}" stroke-width="2" stroke-dasharray="6 3"/>`; });
   let lastY = -99; (o.lines || []).slice().sort((x, y) => y.p - x.p).forEach(l => { const ly = Math.max(sy(l.p) + 4, lastY + 12); lastY = ly; g += `<line x1="${p}" x2="${w - right}" y1="${sy(l.p)}" y2="${sy(l.p)}" stroke="${l.col}" stroke-dasharray="5 4" stroke-width="1.4"/><text x="${w - right + 4}" y="${ly}" style="fill:${l.col}">${l.label ? esc(l.label) + ' ' : ''}${price(l.p)}</text>`; });
   const last = ks[ks.length - 1];
   const nearL = (o.lines || []).some(l => Math.abs(sy(l.p) - sy(last.c)) < 12);
@@ -673,7 +674,7 @@ async function pool(items, n, fn, prog) {
 const retry = async (f, n = 3) => { for (let a = 0; a < n; a++) { try { return await f(); } catch (e) { if (a === n - 1) throw e; await new Promise(r => setTimeout(r, 700 * (a + 1))); } } };
 const slim = (x, a) => ({s: x.s, b: x.b, v: x.v, ch: x.ch, ob: x.ob, p: a.t1.c, side: a.side, st: {s: a.st.s, brk: a.st.brk, dir: a.st.dir, strong: a.st.strong}, st4: a.st4,
   zs: {txt: a.zs.txt, code: a.zs.code, dist: a.zs.dist}, z: a.z && {top: a.z.top, bot: a.z.bot, kind: a.z.kind, tests: a.z.tests, fresh: a.z.fresh}, pl: a.pl, score: a.score, grade: a.grade, sig: a.sig, why: a.why,
-  t2up: a.t2.up, d21: a.t1.d21, d21h4: a.t4.d21, atrPct: a.atrPct, pb: a.pb.ok});
+  cp: a.cp && {bars: a.cp.bars, pattern: a.cp.pattern, ok: a.cp.ok}, t2up: a.t2.up, d21: a.t1.d21, d21h4: a.t4.d21, atrPct: a.atrPct, pb: a.pb.ok});
 async function runScan() {
   if (scanning) return; scanning = true;
   const min = +$('#scVol').value, tf = $('#scTF').value, btn = $('#scRun'); btn.disabled = true; btn.textContent = 'Scanning…';
@@ -710,7 +711,7 @@ async function runScan() {
 }
 function renderScreener() {
   const sc = LS.get('scan', null);
-  $('#scFilter').innerHTML = [['aktif', 'Semua sinyal'], ['entry', 'Entry'], ['siap', 'Siap-siap'], ['pantau', 'Pantau'], ['long', 'Long'], ['short', 'Short'], ['watch', '★ Watchlist'], ['all', 'Semua koin']].map(([k, l]) => `<button class="chip ${k === scFilter ? 'on' : ''}" data-f="${k}">${l}</button>`).join('');
+  $('#scFilter').innerHTML = [['aktif', 'Semua sinyal'], ['pola', '📐 Pola ✅ ≥18 jam'], ['entry', 'Entry'], ['siap', 'Siap-siap'], ['pantau', 'Pantau'], ['long', 'Long'], ['short', 'Short'], ['watch', '★ Watchlist'], ['all', 'Semua koin']].map(([k, l]) => `<button class="chip ${k === scFilter ? 'on' : ''}" data-f="${k}">${l}</button>`).join('');
   const v = btcVerdict(BTC), ns = newsStatus();
   probe().then(() => { const el = $('#spotBanS'); if (el) el.innerHTML = spotBanner(); });
   $('#scBanner').innerHTML = `<div id="spotBanS"></div><div class="banner ${v.c}"><b>Filter BTC: ${esc(v.label)}.</b> ${esc(v.txt)} <span class="note">${ns.block ? '· ' + esc(ns.txt) + ' → tidak ada order baru.' : ''}</span></div>`;
@@ -719,6 +720,7 @@ function renderScreener() {
   renderAlerts();
   drawScan();
 }
+const polaCell = cp => !cp || !cp.bars ? '<span class="note">–</span>' : `<span class="tag ${cp.ok ? 'g' : /bukan|Belum|Baru/.test(cp.pattern) ? '' : 'y'}">${esc(cp.pattern.replace(' (bukan kompresi)', ''))}</span><br><span class="note">${cp.bars} jam ${cp.ok ? '✅' : cp.bars >= 18 ? '· belum rapi' : '❌'}</span>`;
 const stCell = r => `<span class="tag ${r.st.dir === 1 ? 'g' : r.st.dir === -1 ? 'r' : 'y'}">${esc(r.st.s)}</span>${r.st.brk ? `<br><span class="note">${esc(r.st.brk)}</span>` : ''}`;
 const zsCls = c => ({rej: 'g', in: 'g', near: 'y', toward: '', far: '', left: '', broken: 'r', none: ''})[c] || '';
 function drawScan() {
@@ -727,12 +729,13 @@ function drawScan() {
   const q = $('#scSearch').value.trim().toUpperCase(), v = btcVerdict(BTC), only = $('#scBtc').checked;
   let rows = sc.rows.filter(r => !q || r.b.includes(q));
   if (scFilter === 'aktif') rows = rows.filter(r => r.sig !== 'skip');
+  if (scFilter === 'pola') rows = rows.filter(r => r.cp && r.cp.ok && r.st.dir === r.side);
   if (['entry', 'siap', 'pantau'].includes(scFilter)) rows = rows.filter(r => r.sig === scFilter);
   if (scFilter === 'long') rows = rows.filter(r => r.side === 1 && r.sig !== 'skip');
   if (scFilter === 'short') rows = rows.filter(r => r.side === -1 && r.sig !== 'skip');
   if (scFilter === 'watch') rows = rows.filter(r => W.includes(r.b));
   if (only && v.dir !== 'side') rows = rows.filter(r => r.side === (v.dir === 'up' ? 1 : -1));
-  rows.sort((a, b) => SIG[a.sig][2] - SIG[b.sig][2] || b.score - a.score || b.v - a.v);
+  rows.sort((a, b) => SIG[a.sig][2] - SIG[b.sig][2] || ((b.cp && b.cp.ok) - (a.cp && a.cp.ok)) || b.score - a.score || b.v - a.v);
   $('#scEmpty').hidden = rows.length > 0; $('#scEmpty').textContent = rows.length ? '' : 'Tidak ada koin di filter ini.';
   const now = Date.now();
   tb.innerHTML = rows.slice(0, 400).map(r => { const s = SIG[r.sig], ti = tier(r.v), isNew = r.ob && now - r.ob < 90 * 864e5, sideTxt = r.side === 1 ? 'LONG' : r.side === -1 ? 'SHORT' : ''; return `<tr class="click" data-s="${esc(r.s)}">
@@ -741,6 +744,7 @@ function drawScan() {
     <td class="n">${price(r.p)}</td><td class="n ${cls(r.ch1)}">${pct(r.ch1)}</td><td class="n ${cls(r.ch)}">${pct(r.ch)}</td>
     <td>${stCell(r)}</td>
     <td><span class="tag ${zsCls(r.zs.code)}">${esc(r.zs.txt)}</span>${r.zs.dist != null && !['rej', 'in', 'broken'].includes(r.zs.code) ? `<br><span class="note">${n2(r.zs.dist, 1)} ATR</span>` : ''}</td>
+    <td>${polaCell(r.cp)}</td>
     <td>${r.sig === 'skip' ? '<span class="note">–</span>' : `<span class="tag ${r.sig === 'entry' ? (r.side === 1 ? 'g' : 'r') : s[1]}">${r.sig === 'entry' ? sideTxt : s[0]}</span>${r.sig !== 'entry' ? `<br><span class="note">${sideTxt}</span>` : ''}`}</td>
     <td><b>${r.grade !== '–' ? esc(r.grade) + ' ' : ''}${r.score}</b></td>
     <td>${r.t2up == null ? '–' : `<span class="tag ${r.t2up ? 'g' : 'r'}">${r.t2up ? '50 > 200' : '50 < 200'}</span>`}</td>
@@ -773,13 +777,14 @@ async function coinDetail(sym, tf) {
   const item = (k, v, n) => `<div class="row" style="align-items:flex-start"><span class="mute" style="width:110px">${k}</span><span style="flex:1;text-align:right"><b>${v}</b>${n ? `<br><span class="note">${n}</span>` : ''}</span></div>`;
   $('#dlgBody').innerHTML = `<div class="chips" style="margin-bottom:8px"><span class="tag ${a.sig === 'entry' ? (a.side === 1 ? 'g' : 'r') : s[1]}">${a.sig === 'skip' ? 'Tidak ada sinyal' : s[0] + ' ' + side}</span><span class="tag">Skor ${a.grade !== '–' ? a.grade + ' · ' : ''}${a.score}</span>${r.v ? `<span class="tag">${big(r.v)}</span><span class="tag ${tier(r.v)[1]}">Risk ${tier(r.v)[0]}</span>` : ''}<span style="flex:1"></span>${[['1h', 'H1'], ['2h', 'H2'], ['4h', 'H4']].map(([t, l]) => `<button class="chip ${t === tf ? 'on' : ''}" data-tf="${t}">${l}</button>`).join('')}</div>
     <svg id="cdChart" width="100%" height="320" role="img" aria-label="Chart ${esc(r.b)}"></svg>
-    <p class="note">Kotak = zona ${a.side === -1 ? 'supply' : 'demand'} (dihitung dari struktur ${tf === '4h' ? 'H4' : 'H1'}). Garis: entry abu-abu, SL merah, TP hijau. EMA kuning 21, biru 50, merah 200.</p>
+    <p class="note">Garis putus pink & biru muda = batas atas & bawah pola kompresi. Kotak = zona ${a.side === -1 ? 'supply' : 'demand'} (dihitung dari struktur ${tf === '4h' ? 'H4' : 'H1'}). Garis: entry abu-abu, SL merah, TP hijau. EMA kuning 21, biru 50, merah 200.</p>
     <div class="grid g2" style="gap:14px"><div class="list">
       ${item('Trend', `${esc(st.s)}`, seq)}
       ${item('Break', st.brk ? esc(st.brk) : 'Belum ada', 'BOS = lanjut tren, CHoCH = tren berubah')}
       ${item('Zona', z ? `${esc(z.kind === 'Flip' ? 'Flip (SnR)' : z.kind)} ${price(z.bot)}–${price(z.top)}` : 'Tidak ada', z ? `${z.fresh ? 'Fresh' : 'Sudah dites ' + z.tests + '×'} · ${esc(a.zs.txt)}` : '')}
       ${item('Jarak ke zona', a.zs.dist != null ? (a.zs.dist <= 0 ? 'Di dalam zona' : n2(a.zs.dist, 2) + ' ATR') : '–', `ATR ${n2(a.atrPct, 2)}% per candle`)}
       ${item('EMA', `H2 ${a.t2.up == null ? '–' : a.t2.up ? '50 > 200' : '50 < 200'}`, `Harga vs EMA21 H1 ${pct(a.t1.d21)} · vs EMA200 H4 ${pct(a.t4.d200)}`)}
+      ${item('Kompresi (pola)', esc(a.cp.pattern), `${a.cp.bars} jam sejak ${a.side === -1 ? 'lembah' : 'puncak'} terakhir · ${a.cp.ok ? '✅ sudah ≥ 18 jam dan menyempit' : a.cp.bars >= 18 ? 'sudah ≥ 18 jam tapi belum rapi/menyempit' : '❌ belum 18 jam'}`)}
       ${item('Struktur H4', esc(a.st4.s))}
       ${(u => u ? item('Token unlock', `<span class="dn">⚠️ ${new Date(u.d).toLocaleDateString('id-ID', {day: 'numeric', month: 'short'})}</span>`, `${big(u.usd)}${u.pct != null ? ' · ' + n2(u.pct, 2) + '% dari beredar' : ''}`) : '')(unlockOf(r.b))}
       <div id="cdWhale"></div>
@@ -793,13 +798,14 @@ async function coinDetail(sym, tf) {
     <h3>Kalkulator posisi</h3><div class="form" id="cdCalc" style="margin-top:8px"></div><div id="cdOut" class="list" style="margin-top:10px"></div>`;
   const lines = pl ? [{p: pl.entry, col: 'var(--mute)', label: 'E'}, {p: pl.sl, col: 'var(--dn)', label: 'SL'}, {p: pl.tp, col: 'var(--up)', label: 'TP'}] : [];
   const zi = z && tf !== '2h' ? z.i : null;
-  drawCandles($('#cdChart'), kShow, {show: 120, emas: [21, 50, 200], lines, zone: z && {top: z.top, bot: z.bot, side: a.side, i: zi != null ? zi : kShow.length - 40}});
+  const cl = a.cp && a.cp.lines && tf !== '2h' ? a.cp.lines : null;
+  drawCandles($('#cdChart'), kShow, {show: 120, emas: [21, 50, 200], lines, segs: cl ? [{i0: cl.i0, i1: cl.i1, p0: cl.h0, p1: cl.h1, col: '#ff4fb3'}, {i0: cl.i0, i1: cl.i1, p0: cl.l0, p1: cl.l1, col: '#16d0e8'}] : [], zone: z && {top: z.top, bot: z.bot, side: a.side, i: zi != null ? zi : kShow.length - 40}});
   calcForm('#cdCalc', '#cdOut', pl ? pl.entry : kShow[kShow.length - 1].c, r, pl);
   $$('#dlgBody [data-tf]').forEach(b => b.onclick = () => coinDetail(sym, b.dataset.tf));
   $('#cdWatch').onclick = () => { toggleWatch(r.b); $('#cdWatch').textContent = W.includes(r.b) ? '★ Di watchlist' : '☆ Watchlist'; drawScan(); };
   $('#cdAlert').onclick = () => alertForm(r.b, sym, a.t1.c, pl);
   topTrader(sym).then(tt => { const el = $('#cdWhale'); if (el && tt) el.innerHTML = item('Top trader', `${n2(tt.now, 2)} <span class="note">(${n2(tt.lp, 0)}% long)</span>`, `24 jam ${pct(tt.ch, 1)}. ${tt.txt}`); }).catch(() => {});
-  $('#cdLog').onclick = () => { const g = n => parseFloat(($('#cdCalc [name=' + n + ']') || {}).value) || null; const e = g('e'), sl = g('sl'); tradeForm({pair: r.b, side: e && sl && sl > e ? 'short' : 'long', rr: calcState.rr ? +calcState.rr.toFixed(2) : null, risk: calcState.risk ? +calcState.risk.toFixed(2) : null, status: 'open', tf: 'H1', setup: 'h1', grade: a.grade === 'A+' ? 'A+' : a.grade === 'B' || a.grade === 'A' ? 'B' : '', note: `Screener: ${a.st.s}, ${a.zs.txt}, skor ${a.score}. Entry ${e ? price(e) : '-'} SL ${sl ? price(sl) : '-'} TP ${g('tp') ? price(g('tp')) : '-'}`}); };
+  $('#cdLog').onclick = () => { const g = n => parseFloat(($('#cdCalc [name=' + n + ']') || {}).value) || null; const e = g('e'), sl = g('sl'); tradeForm({pair: r.b, side: e && sl && sl > e ? 'short' : 'long', rr: calcState.rr ? +calcState.rr.toFixed(2) : null, risk: calcState.risk ? +calcState.risk.toFixed(2) : null, status: 'open', tf: 'H1', setup: 'h1', pola: a.cp && a.cp.valid ? a.cp.pattern : '', grade: a.grade === 'A+' ? 'A+' : a.grade === 'B' || a.grade === 'A' ? 'B' : '', note: `Screener: ${a.st.s}, ${a.zs.txt}, skor ${a.score}. Entry ${e ? price(e) : '-'} SL ${sl ? price(sl) : '-'} TP ${g('tp') ? price(g('tp')) : '-'}`}); };
 }
 let calcState = {};
 function calcForm(box, out, last, r, pl) {
@@ -859,6 +865,16 @@ async function checkAlerts() {
   } catch (e) {}
 }
 
+const POLA = ['Bull flag', 'Falling wedge', 'Ascending triangle', 'Symmetrical triangle', 'Descending triangle', 'Rectangle (range)', 'Bear flag', 'Rising wedge', 'Breakout trendline', 'Flip zona (SnR)', 'Lainnya'];
+// pola trade: yang diisi, atau ditebak dari catatan lama
+const polaOf = t => { if (t.pola) return t.pola; const n = (t.note || '') + ' ' + (t.strat || ''); const sh = t.side === 'short';
+  if (/wedge/i.test(n)) return sh ? 'Rising wedge' : 'Falling wedge';
+  if (/triang|segitiga/i.test(n)) return /ascend|naik/i.test(n) ? 'Ascending triangle' : /descend/i.test(n) ? 'Descending triangle' : 'Symmetrical triangle';
+  if (/flag|bendera/i.test(n)) return sh ? 'Bear flag' : 'Bull flag';
+  if (/trend ?line|\btl\b/i.test(n)) return 'Breakout trendline';
+  if (/rectang|range|kotak/i.test(n)) return 'Rectangle (range)';
+  if (/flip|snr|s\/r/i.test(n)) return 'Flip zona (SnR)';
+  return ''; };
 const SHOTS = [['img', 'Before (sebelum entry)'], ['imgR', 'Running (posisi jalan)'], ['imgA', 'After (kena TP / SL)']];
 const shotImg = u => { if (!/^https:\/\//.test(u || '')) return ''; const m = u.match(/tradingview\.com\/x\/([A-Za-z0-9]+)/); if (m) return `https://s3.tradingview.com/snapshots/${m[1][0].toLowerCase()}/${m[1]}.png`; if (/\.(png|jpe?g|webp|gif)(\?|$)/i.test(u) || /i\.imgur\.com|s3\.tradingview\.com/.test(u)) return u; const d = u.match(/drive\.google\.com\/(?:file\/d\/|open\?id=)([\w-]+)/); if (d) return `https://drive.google.com/thumbnail?id=${d[1]}&sz=w800`; return ''; };
 /* =========================================================
@@ -877,7 +893,7 @@ function renderJournal() {
     <td>${esc((t.entry || '').slice(0, 10))}</td><td class="name"><b>${esc(t.pair)}</b>${[t.img, t.imgR, t.imgA].filter(Boolean).length ? ` <span class="note" title="foto">📷${[t.img, t.imgR, t.imgA].filter(Boolean).length}</span>` : ''}</td><td>${t.side === 'short' ? '<span class="tag r">Short</span>' : '<span class="tag g">Long</span>'}</td>
     <td><span class="tag ${t.status === 'win' ? 'g' : t.status === 'loss' ? 'r' : t.status === 'open' ? 'k' : ''}">${esc((t.status || '').toUpperCase())}</span></td><td>${esc(t.tf)}</td>
     <td class="n">${t.rr ?? '–'}</td><td class="n">${t.risk != null ? n2(t.risk) : '–'}</td><td class="n ${cls(t.net)}">${t.status === 'open' ? '–' : usd(t.net)}</td><td class="n ${cls(r)}">${r == null || t.status === 'open' ? '–' : sgn(r, 2)}</td>
-    <td>${ck.length ? `<span class="tag ${okN === ck.length ? 'g' : 'r'}">${okN}/${ck.length}</span>` : '–'}</td><td style="max-width:260px;overflow:hidden;text-overflow:ellipsis">${esc(t.note)}</td></tr>`; }).join('');
+    <td>${ck.length ? `<span class="tag ${okN === ck.length ? 'g' : 'r'}">${okN}/${ck.length}</span>` : '–'}</td><td style="max-width:300px;overflow:hidden;text-overflow:ellipsis">${polaOf(t) ? `<span class="tag" style="margin-right:6px">${esc(polaOf(t))}</span>` : ''}${esc(t.note)}</td></tr>`; }).join('');
 }
 ['#jYear', '#jMonth', '#jStatus', '#jSetup'].forEach(id => $(id).onchange = renderJournal);
 $('#jSearch').oninput = renderJournal;
@@ -896,6 +912,7 @@ function tradeForm(t0) {
     <label class="f">Entry (WIB)<input name="entry" type="datetime-local" value="${esc(t.entry)}"></label>
     <label class="f">Exit (WIB)<input name="exit" type="datetime-local" value="${esc(t.exit || '')}"></label>
     <label class="f">Timeframe entry<select name="tf">${opt([['H4', 'H4'], ['H2', 'H2'], ['H1', 'H1'], ['M15', 'M15'], ['M5', 'M5']], t.tf)}</select></label>
+    <label class="f">Pola<select name="pola"><option value="">Belum diisi</option>${POLA.map(p => `<option ${p === polaOf(t) ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select></label>
     <label class="f">Setup (playbook)<select name="setup">${opt(PB.map(p => [p.id, p.name]), setupOf(t))}</select></label>
     <label class="f">Strategi<input name="strat" value="${esc(t.strat || '')}"></label>
     <label class="f">Exchange<input name="ex" value="${esc(t.ex || '')}"></label>
@@ -925,7 +942,7 @@ function tradeForm(t0) {
     e.preventDefault();
     const g = n => f.elements[n].value, num = n => g(n) === '' ? null : +g(n);
     const old = t.ck || [];
-    const nt = {id: t.id || 't' + Date.now().toString(36), pair: g('pair').trim().toUpperCase().replace(/USDT(\.P)?$/, ''), side: g('side'), status: g('status'), grade: g('grade'), entry: g('entry'), exit: g('exit'), tf: g('tf'), setup: g('setup'), strat: g('strat'), ex: g('ex'),
+    const nt = {id: t.id || 't' + Date.now().toString(36), pair: g('pair').trim().toUpperCase().replace(/USDT(\.P)?$/, ''), side: g('side'), status: g('status'), grade: g('grade'), entry: g('entry'), exit: g('exit'), tf: g('tf'), pola: g('pola'), setup: g('setup'), strat: g('strat'), ex: g('ex'),
       risk: num('risk'), rr: num('rr'), lev: g('lev'), gross: num('gross'), fee: num('fee'), net: num('net'), img: g('img').trim(), imgR: g('imgR').trim(), imgA: g('imgA').trim(), note: g('note'),
       ck: CK.map((c, i) => f.elements['ck' + i].checked ? true : (!isNew && old[i] == null ? null : false))};
     if (nt.net == null && nt.gross != null) nt.net = +(nt.gross - (nt.fee || 0)).toFixed(4);
@@ -933,7 +950,7 @@ function tradeForm(t0) {
     saveTrade(nt); dlg.close(); toast('Trade disimpan'); render();
   };
 }
-const CSV_COLS = ['id', 'entry', 'exit', 'pair', 'side', 'status', 'grade', 'tf', 'strat', 'ex', 'risk', 'rr', 'lev', 'gross', 'fee', 'net', 'note', 'img', 'imgR', 'imgA', 'setup'];
+const CSV_COLS = ['id', 'entry', 'exit', 'pair', 'side', 'status', 'grade', 'tf', 'strat', 'ex', 'risk', 'rr', 'lev', 'gross', 'fee', 'net', 'note', 'img', 'imgR', 'imgA', 'setup', 'pola'];
 const toCSV = list => [CSV_COLS.concat(CK.map((c, i) => 'ck' + (i + 1))).join(',')].concat(list.map(t => CSV_COLS.map(k => t[k]).concat(CK.map((c, i) => t.ck ? t.ck[i] : '')).map(v => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(','))).join('\n');
 const download = (name, text, type) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); };
 $('#jExport').onclick = () => download('jurnal-' + localDay() + '.csv', '\ufeff' + toCSV(sortT(T)), 'text/csv');
@@ -975,7 +992,23 @@ function renderPlaybook() {
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0"><div class="kpi"><span>Trade</span><b>${st.n}</b><small>WR ${st.wr == null ? '–' : n2(st.wr, 0) + '%'}</small></div><div class="kpi"><span>Total R</span><b class="${cls(st.totR)}">${sgn(st.totR, 1)}R</b><small>rata-rata ${st.avgR == null ? '–' : sgn(st.avgR, 2) + 'R'}</small></div><div class="kpi"><span>PnL</span><b class="${cls(st.net)}">${usd(st.net)}</b></div><div class="kpi"><span>Sesuai aturan</span><b>${st.n ? n2(f / st.n * 100, 0) + '%' : '–'}</b></div></div>
       ${spark}<div class="chips" style="margin-top:8px"><button class="btn sm" data-pe="${i}">Ubah</button></div></div>`;
   }).join('');
+  renderPola();
 }
+function renderPola() {
+  const c = sortT(T).filter(closed), g = {};
+  c.forEach(t => { const p = polaOf(t) || 'Belum diisi'; (g[p] = g[p] || []).push(t); });
+  const rows = Object.entries(g).map(([p, l]) => { const st = stats(l), best = l.filter(t => t.status === 'win').sort((a, b) => (R(b) || 0) - (R(a) || 0))[0]; return {p, l, st, best}; })
+    .sort((a, b) => (a.p === 'Belum diisi') - (b.p === 'Belum diisi') || b.st.totR - a.st.totR);
+  const mx = Math.max(1, ...rows.map(r => Math.abs(r.st.totR)));
+  $('#pbPola').innerHTML = `<div class="scroll"><table><thead><tr><th class="name">Pola</th><th class="n">Trade</th><th class="n">Win</th><th class="n">WR</th><th>Total R</th><th class="n">PnL</th><th>Menang terbaik</th></tr></thead><tbody>${rows.map(r => `<tr class="click" data-pola="${esc(r.p)}"><td class="name"><b>${esc(r.p)}</b></td><td class="n">${r.st.n}</td><td class="n up">${r.st.w}</td><td class="n">${r.st.wr == null ? '–' : n2(r.st.wr, 0) + '%'}</td><td><div class="row" style="gap:6px"><div class="barh" style="width:80px;flex:none"><i style="width:${Math.abs(r.st.totR) / mx * 100}%;background:${r.st.totR >= 0 ? 'var(--g6)' : 'var(--g5)'}"></i></div><b class="${cls(r.st.totR)}">${sgn(r.st.totR, 1)}R</b></div></td><td class="n ${cls(r.st.net)}">${usd(r.st.net)}</td><td>${r.best ? `${esc(r.best.pair)} <span class="up">${sgn(R(r.best), 1)}R</span>` : '–'}</td></tr>`).join('')}</tbody></table></div>
+    <p class="note">${g['Belum diisi'] ? g['Belum diisi'].length + ' trade lama belum ada polanya. Buka trade di Jurnal lalu pilih Pola supaya statistik ini makin akurat. ' : ''}Trade baru dari Screener otomatis terisi polanya. Klik baris untuk melihat trade-nya.</p>`;
+  const wins = c.filter(t => t.status === 'win').reverse().slice(0, 12);
+  $('#pbWins').innerHTML = wins.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px">${wins.map(t => { const u = shotImg(t.imgA || t.img || t.imgR); return `<button class="kpi" data-id="${esc(t.id)}" style="text-align:left;cursor:pointer;color:inherit;--kg:var(--g6)">${u ? `<img src="${esc(u)}" alt="" loading="lazy" style="width:100%;height:84px;object-fit:cover;border-radius:8px;margin-bottom:6px" onerror="this.remove()">` : ''}<span>${esc((t.entry || '').slice(0, 10))} · ${t.side === 'short' ? 'Short' : 'Long'} · ${esc(t.tf || '')}</span><b>${esc(t.pair)} <span class="up" style="font-size:16px">${sgn(R(t), 2)}R</span></b><small>${esc(polaOf(t) || 'Pola belum diisi')} · ${usd(t.net)}</small></button>`; }).join('')}</div>` : '<div class="note">Belum ada trade menang.</div>';
+}
+$('#pbPola').onclick = e => { const tr = e.target.closest('[data-pola]'); if (!tr) return; const p = tr.dataset.pola; const l = sortT(T).filter(t => closed(t) && (polaOf(t) || 'Belum diisi') === p).reverse();
+  openDlg('Trade dengan pola ' + p, `<div class="list">${l.map(t => `<div class="row click" data-id="${esc(t.id)}" style="cursor:pointer;padding:6px;border-bottom:1px solid var(--line)"><span><b>${esc(t.pair)}</b> <span class="note">${esc((t.entry || '').slice(0, 10))} · ${t.side === 'short' ? 'Short' : 'Long'}</span></span><span class="tag ${t.status === 'win' ? 'g' : t.status === 'loss' ? 'r' : ''}">${esc(t.status.toUpperCase())}</span><b class="${cls(t.net)}">${sgn(R(t), 2)}R</b></div>`).join('')}</div>`);
+  $$('#dlgBody [data-id]').forEach(x => x.onclick = () => tradeForm(T.find(t => t.id === x.dataset.id))); };
+$('#pbWins').onclick = e => { const b = e.target.closest('[data-id]'); if (b) tradeForm(T.find(t => t.id === b.dataset.id)); };
 $('#pbCards').onclick = e => { const b = e.target.closest('[data-pe]'); if (b) pbForm(+b.dataset.pe); };
 $('#pbAdd').onclick = () => pbForm(-1);
 function pbForm(i) {
