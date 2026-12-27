@@ -173,6 +173,7 @@ function route() {
   $$('#tabs a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + v));
   ({dashboard: renderDash, market: renderMarket, sektor: renderSector, screener: renderScreener, jurnal: renderJournal, playbook: renderPlaybook, rutinitas: renderRoutine, pengaturan: renderSettings})[v]();
   window.scrollTo(0, 0);
+  updTick();
 }
 addEventListener('hashchange', route);
 const render = () => route();
@@ -254,9 +255,10 @@ function drawEquity(list) {
   const mn = Math.min(...pts), mx = Math.max(...pts), sy = v => h - p - (v - mn) / ((mx - mn) || 1) * (h - 2 * p), sx = i => p + i / (pts.length - 1) * (w - p - 10);
   const d = pts.map((v, i) => (i ? 'L' : 'M') + sx(i).toFixed(1) + ' ' + sy(v).toFixed(1)).join('');
   const last = pts[pts.length - 1];
-  svg.innerHTML = `<line x1="${p}" x2="${w - 10}" y1="${sy(0)}" y2="${sy(0)}" stroke="var(--line)" stroke-dasharray="4 4"/>
-    <path d="${d} L${sx(pts.length - 1)} ${sy(mn)} L${sx(0)} ${sy(mn)}Z" fill="${last >= 0 ? 'var(--up)' : 'var(--dn)'}" opacity=".12"/>
-    <path d="${d}" fill="none" stroke="${last >= 0 ? 'var(--up)' : 'var(--dn)'}" stroke-width="2.2"/>
+  svg.innerHTML = `<defs><linearGradient id="eqF" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${last >= 0 ? '#22e39a' : '#ff5c72'}" stop-opacity=".45"/><stop offset="1" stop-color="${last >= 0 ? '#00a3ff' : '#ff8a3d'}" stop-opacity="0"/></linearGradient><linearGradient id="eqS" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#00a3ff"/><stop offset="1" stop-color="${last >= 0 ? '#22e39a' : '#ff5c72'}"/></linearGradient></defs>
+    <line x1="${p}" x2="${w - 10}" y1="${sy(0)}" y2="${sy(0)}" stroke="var(--line)" stroke-dasharray="4 4"/>
+    <path d="${d} L${sx(pts.length - 1)} ${sy(mn)} L${sx(0)} ${sy(mn)}Z" fill="url(#eqF)"/>
+    <path d="${d}" fill="none" stroke="url(#eqS)" stroke-width="2.6"/>
     <text x="4" y="${sy(mx) + 4}">${usd(mx, 0)}</text><text x="4" y="${sy(mn) + 4}">${usd(mn, 0)}</text>
     <text x="${p}" y="${h - 8}">${esc(c[0].entry.slice(0, 10))}</text><text x="${w - 10}" y="${h - 8}" text-anchor="end">${esc(c[c.length - 1].entry.slice(0, 10))}</text>`;
   $('#eqNote').textContent = 'PnL kumulatif ' + usd(last);
@@ -295,6 +297,21 @@ function drawForecast(y) {
   $('#fcText').innerHTML = `Garis putus-putus: target ${n2(S.target, 1)}% per bulan dari ${usd(S.start, 0)} (akhir tahun ${usd(tgt[12], 0)}). Garis hijau: equity aktual ${usd(lastA)} vs target ${usd(tgt[lastI])}.`;
 }
 
+/* ---------- strip ringkasan di atas ---------- */
+function updTick() {
+  const el = $('#tick'); if (!el) return;
+  const f = LS.get('fngv', null), dom = LS.get('domNow', null) || (LS.get('dom', []) || []).slice(-1)[0], sc = LS.get('scan', null), fr = LS.get('frBTC', null), v = btcVerdict(BTC);
+  const T = (l, val, sub, g) => `<div class="t" style="--tc:${g}"><span>${l}</span><b>${val}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
+  const items = [];
+  if (BTC) items.push(T('BTC', '$' + price(BTC.price), `<span class="${cls(BTC.chg)}">${pct(BTC.chg, 2)}</span> 24j`, 'var(--g3)'));
+  items.push(T('Arah BTC (H4)', esc(v.label), v.risk && v.risk !== '–' ? 'risk ' + esc(v.risk) : '', v.c === 'g' ? 'var(--g6)' : v.c === 'r' ? 'var(--g5)' : 'var(--g3)'));
+  if (f != null) items.push(T('Fear & Greed', `<span style="color:${f <= 44 ? 'var(--dn)' : f <= 55 ? 'var(--warn)' : 'var(--up)'}">${f}</span>`, f <= 24 ? 'Takut ekstrem' : f <= 44 ? 'Takut' : f <= 55 ? 'Netral' : f <= 75 ? 'Serakah' : 'Serakah ekstrem', 'var(--g2)'));
+  if (dom) { items.push(T('BTC.D', n2(dom.btc, 2) + '%', '', 'var(--g3)')); items.push(T('USDT.D', n2(dom.usdt, 2) + '%', '', 'var(--g1)')); items.push(T('TOTAL3', big(dom.t3), '', 'var(--g2)')); }
+  if (fr != null) items.push(T('Funding BTC', `<span class="${fr > 0.03 ? 'dn' : fr < 0 ? 'up' : ''}">${sgn(fr, 4)}%</span>`, '', 'var(--g4)'));
+  if (sc && sc.br) items.push(T('Breadth H4', n2(sc.br.h4, 0) + '%', 'di atas EMA21', 'var(--g6)'));
+  const ns = newsStatus(); items.push(T('Berita', ns.block ? '<span class="dn">Jangan order</span>' : '<span class="up">Aman</span>', '', ns.block ? 'var(--g5)' : 'var(--g1)'));
+  el.innerHTML = items.join('');
+}
 /* =========================================================
    MARKET
    ========================================================= */
@@ -337,6 +354,7 @@ async function loadBTC(force) {
   const k4 = K['4h'], atrNow = AD.atr(k4, 14), atrLong = AD.atr(k4, 100);
   BTC = {t: Date.now(), K, T, ST, SR, price: +tk.lastPrice, chg: +tk.priceChangePercent, vol: atrLong ? atrNow / atrLong : 1,
     ch7: (K['1d'][K['1d'].length - 1].c / K['1d'][K['1d'].length - 8].c - 1) * 100};
+  updTick();
   return BTC;
 }
 function btcVerdict(b) {
@@ -408,15 +426,22 @@ function drawCandles(svg, k, o = {}) {
   g += `<text x="${p}" y="${h - 2}">${d0.getDate()} ${MON[d0.getMonth()]}</text><text x="${w - right}" y="${h - 2}" text-anchor="end">${d1.getDate()} ${MON[d1.getMonth()]} ${pad(d1.getHours())}:00</text>`;
   svg.innerHTML = g;
 }
+function gauge(v) {
+  const cx = 130, cy = 120, r = 95, pt = a => [cx + r * Math.cos(Math.PI * (1 - a)), cy - r * Math.sin(Math.PI * (1 - a))];
+  const seg = [['#ff4f6d', 0, .25], ['#ff8a3d', .25, .45], ['#ffc145', .45, .55], ['#9be15d', .55, .75], ['#22e39a', .75, 1]];
+  const arcs = seg.map(([c, a, b]) => { const [x1, y1] = pt(a + .006), [x2, y2] = pt(b - .006); return `<path d="M${x1} ${y1} A${r} ${r} 0 0 1 ${x2} ${y2}" stroke="${c}" stroke-width="16" fill="none" stroke-linecap="round"/>`; }).join('');
+  const [nx, ny] = pt(v / 100);
+  return `<svg class="gauge" viewBox="0 0 260 140" width="100%" height="150" role="img" aria-label="Fear and Greed ${v}">${arcs}<line x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}" stroke="var(--ink)" stroke-width="4" stroke-linecap="round"/><circle cx="${cx}" cy="${cy}" r="7" fill="var(--ink)"/><text x="20" y="138">0</text><text x="232" y="138">100</text></svg>`;
+}
 async function loadFNG() {
   try {
     const j = await getJ('https://api.alternative.me/fng/?limit=30', 600000), d = j.data, v = +d[0].value;
-    LS.set('fngv', v);
+    LS.set('fngv', v); updTick();
     const lab = v <= 24 ? 'Takut ekstrem' : v <= 44 ? 'Takut' : v <= 55 ? 'Netral' : v <= 75 ? 'Serakah' : 'Serakah ekstrem';
     const col = v <= 44 ? 'var(--dn)' : v <= 55 ? 'var(--warn)' : 'var(--up)';
     const sp = d.slice().reverse().map(x => +x.value), sw = 260, shh = 40;
     $('#fng').innerHTML = `<div class="row"><b style="font-size:40px;color:${col}">${v}</b><span><b>${lab}</b><br><span class="note">Kemarin ${d[1].value} · 7 hari lalu ${d[7] ? d[7].value : '–'} · 30 hari lalu ${d[29] ? d[29].value : '–'}</span></span></div>
-      <div class="barh" style="height:10px"><i style="width:${v}%;background:${col}"></i></div>
+      ${gauge(v)}
       <svg viewBox="0 0 ${sw} ${shh}" width="100%" height="44" preserveAspectRatio="none"><polyline points="${sp.map((x, i) => (i / (sp.length - 1) * sw).toFixed(1) + ',' + (shh - x / 100 * shh).toFixed(1)).join(' ')}" fill="none" stroke="${col}" stroke-width="2"/></svg>
       <p class="note">Sumber: alternative.me. Takut ekstrem sering muncul dekat dasar, tapi bukan sinyal entry sendiri.</p>`;
   } catch (e) { $('#fng').innerHTML = '<div class="note">Fear &amp; Greed tidak bisa dimuat sekarang.</div>'; }
@@ -466,7 +491,8 @@ async function loadFut() {
       getJ(API + '/futures/data/takerlongshortRatio?symbol=BTCUSDT&period=4h&limit=1', 300000),
       topTrader('BTCUSDT').catch(() => null)
     ]);
-    const fr = +pi.lastFundingRate * 100, oiNow = +oiH[oiH.length - 1].sumOpenInterestValue, oiOld = +oiH[0].sumOpenInterestValue, lsr = +ls[0].longShortRatio, tr = +tk[0].buySellRatio, oiCh = (oiNow / oiOld - 1) * 100;
+    const fr = +pi.lastFundingRate * 100; LS.set('frBTC', fr); updTick();
+    const oiNow = +oiH[oiH.length - 1].sumOpenInterestValue, oiOld = +oiH[0].sumOpenInterestValue, lsr = +ls[0].longShortRatio, tr = +tk[0].buySellRatio, oiCh = (oiNow / oiOld - 1) * 100;
     const item = (k, v, note) => `<div class="row"><span>${k}</span><b>${v}</b></div><div class="note" style="margin-top:-6px">${note}</div>`;
     const pc = BTC ? BTC.chg : 0;
     $('#futBox').innerHTML =
@@ -494,6 +520,7 @@ async function loadDom() {
     const j = (await getJ('https://api.coingecko.com/api/v3/global', 600000)).data;
     const tot = j.total_market_cap.usd, bp = j.market_cap_percentage.btc, ep = j.market_cap_percentage.eth, up = j.market_cap_percentage.usdt || 0;
     const snap = {t: Date.now(), btc: bp, usdt: up, eth: ep, tot, t3: tot * (1 - (bp + ep) / 100)};
+    LS.set('domNow', snap); updTick();
     let hist = LS.get('dom', []); if (!hist.length || Date.now() - hist[hist.length - 1].t > 3600e3) { hist.push(snap); hist = hist.slice(-400); LS.set('dom', hist); }
     const ago = h => hist.slice().reverse().find(x => Date.now() - x.t >= h * 3600e3 * 0.9);
     const d1 = ago(24), d7 = ago(24 * 7);
@@ -1107,6 +1134,7 @@ $('#cImport').onchange = async e => {
 /* ---------- start ---------- */
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 route();
+loadBTC().catch(() => {}); loadFNG(); loadDom();
 if (S.url) pull(true).then(flush); else setSync('Lokal');
 addEventListener('online', flush);
 setInterval(checkAlerts, 60000); setTimeout(checkAlerts, 5000);
