@@ -23,10 +23,9 @@ C. SAMBUNGKAN KE APLIKASI
 Catatan:
 - Paket gratis Cloudflare: 100.000 permintaan per hari. Satu scan memakai sekitar 350-700 permintaan, jadi cukup untuk scan tiap jam.
 - Relay ini hanya meneruskan data harga publik Binance Futures (tidak ada login, tidak ada akun Binance).
-- Binance memblokir server Cloudflare, jadi relay ini mengambil data dari Bybit USDT Perpetual lalu mengubahnya ke format Binance.
+- Binance memblokir server Cloudflare, jadi relay ini mengambil data dari Bybit USDT Perpetual lalu mengubahnya ke format Binance. Kalau Bybit menolak satu koin, relay mengambil dari OKX USDT Perpetual.
 
 ======================== KODE (tempel mulai baris di bawah) ========================
-
 // Relay Arya Trading Desk: data futures USDT Perpetual dari Bybit, diubah ke format Binance.
 // Binance memblokir server Cloudflare, Bybit tidak. Hanya data harga publik, tanpa login.
 const B = 'https://api.bybit.com';
@@ -66,12 +65,37 @@ async function klines(symbol, interval, limit) {
   return r.list.slice().reverse().map(k => [+k[0], k[1], k[2], k[3], k[4], k[5], +k[0] + ms - 1, k[6], 0, '0', '0', '0']);
 }
 
+// Cadangan: OKX USDT Perpetual (SWAP), diubah ke format Binance.
+const OKX = 'https://www.okx.com';
+const OBAR = {'15m': '15m', '30m': '30m', '1h': '1H', '2h': '2H', '4h': '4H', '1d': '1Dutc', '1w': '1Wutc'};
+async function okxKlines(symbol, interval, limit) {
+  const mm = symbol.match(/^(1000+)(.+)USDT$/), f = mm ? +mm[1] : 1, inst = (mm ? mm[2] : symbol.replace(/USDT$/, '')) + '-USDT-SWAP', bar = OBAR[interval] || '1H', want = Math.min(+limit || 300, 1000);
+  let out = [], after = '';
+  for (let i = 0; i < 5 && out.length < want; i++) {
+    let j, last = '';
+    for (let a = 0; a < 3; a++) {
+      const r = await fetch(`${OKX}/api/v5/market/candles?instId=${inst}&bar=${bar}&limit=300${after ? '&after=' + after : ''}`, {cf: {cacheTtl: 20, cacheEverything: true}});
+      try { j = JSON.parse(await r.text()); } catch (e) { j = null; last = 'OKX HTTP ' + r.status; }
+      if (j && j.code === '0') break;
+      if (j) last = 'OKX: ' + (j.msg || j.code);
+      if (j && /exist|instId|51001/i.test(last)) throw new Error(last);
+      j = null; await new Promise(r => setTimeout(r, 500 * (a + 1)));
+    }
+    if (!j) throw new Error(last || 'OKX error');
+    if (!j.data.length) break;
+    out = out.concat(j.data); after = j.data[j.data.length - 1][0];
+  }
+  if (!out.length) throw new Error('OKX: koin tidak ada');
+  const ms = {'15m': 9e5, '30m': 18e5, '1H': 36e5, '2H': 72e5, '4H': 144e5, '1Dutc': 864e5, '1Wutc': 6048e5}[bar];
+  return out.slice(0, want).reverse().map(k => [+k[0], String(k[1] * f), String(k[2] * f), String(k[3] * f), String(k[4] * f), k[5], +k[0] + ms - 1, k[7], 0, '0', '0', '0']);
+}
+
 export default {
   async fetch(request) {
     if (request.method === 'OPTIONS') return new Response(null, {headers: CORS});
     const u = new URL(request.url), p = u.pathname, q = u.searchParams, sym = q.get('symbol');
     try {
-      if (p === '/fapi/v1/time') return json({serverTime: Date.now(), source: 'bybit'});
+      if (p === '/fapi/v1/time') return json({serverTime: Date.now(), source: 'bybit', okx: true});
       if (p === '/fapi/v1/exchangeInfo') {
         const l = await instruments();
         return json({symbols: l.map(s => ({symbol: s.symbol, baseAsset: s.baseCoin, quoteAsset: 'USDT', contractType: 'PERPETUAL', status: 'TRADING', underlyingType: 'COIN', underlyingSubType: [], onboardDate: +s.launchTime || 0}))});
@@ -80,6 +104,7 @@ export default {
         const l = await instruments();
         return json(l.map(s => ({symbol: s.symbol, fundingIntervalHours: (+s.fundingInterval || 480) / 60})));
       }
+      if (p === '/okx/klines') return json(await okxKlines(sym, q.get('interval'), q.get('limit')));
       if (p === '/fapi/v1/klines') return json(await klines(sym, q.get('interval'), q.get('limit')));
       if (p === '/fapi/v1/ticker/24hr' || p === '/fapi/v1/premiumIndex' || p === '/fapi/v1/ticker/price') {
         let l = await tickers();

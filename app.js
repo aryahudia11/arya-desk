@@ -124,7 +124,7 @@ async function getJ(url, ttl = 0) {
   let r;
   try { r = await fetch(url); } catch (e) { if (/fapi\.binance/.test(url)) probe.p = null; throw e; }
   if (r.status === 429 || r.status === 418) { COOL = Date.now() + (r.status === 418 ? 300000 : 70000); throw new Error('Binance membatasi permintaan (terlalu sering scan). Tunggu ' + (r.status === 418 ? '5 menit' : '1 menit')); }
-  if (!r.ok) throw new Error('HTTP ' + r.status);
+  if (!r.ok) { let m = ''; try { const j = await r.json(); m = j.msg || j.message || ''; } catch (e) {} throw new Error('HTTP ' + r.status + (m ? ' ' + String(m).slice(0, 80) : '')); }
   const d = await r.json();
   cache[url] = {t: Date.now(), d};
   return d;
@@ -136,6 +136,18 @@ const probe = () => probe.p || (probe.p = (async () => { try { const c = new Abo
 const FUT_NOTE = '<div class="note">Data futures (funding, OI, long/short) tidak bisa dimuat: <b>fapi.binance.com diblokir provider internetmu</b>. Aktifkan DNS aman Cloudflare di chrome://settings/security, lalu muat ulang.</div>';
 const spotBanner = () => !SPOTMODE && DATASRC === 'bybit' ? '<div class="banner g"><b>Data futures lewat relay: Bybit USDT Perpetual.</b><span>Binance diblokir di jaringanmu, jadi candle, volume, funding dan OI diambil dari Bybit. Bentuk chart hampir sama dengan Binance, tapi harga & volume sedikit berbeda dan daftar koinnya tidak 100% sama. Cocokkan di TradingView sebelum entry. Top trader & rasio taker tidak tersedia.</span></div>' : SPOTMODE ? '<div class="banner y"><b>Mode cadangan: data Binance Spot.</b><span>Server Binance Futures diblokir di jaringanmu, jadi chart dibaca dari pasangan spot (polanya hampir sama). Koin yang hanya ada di futures tidak ikut. Untuk data futures lengkap, aktifkan DNS aman Cloudflare di chrome://settings/security.</span></div>' : '';
 const klines = async (sym, tf, lim = 300) => (await probe(), SPOTMODE ? getJ(`${SPOT}/api/v3/klines?symbol=${sym}&interval=${tf}&limit=${Math.min(lim, 1000)}`, 60000) : getJ(`${API}/fapi/v1/klines?symbol=${sym}&interval=${tf}&limit=${lim}`, 60000)).then(a => a.map(k => ({t: k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[7]})));
+const klinesSpot = (sym, tf, lim = 300) => getJ(`${SPOT}/api/v3/klines?symbol=${sym}&interval=${tf}&limit=${Math.min(lim, 1000)}`, 60000).then(a => a.map(k => ({t: k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[7]})));
+// Ambil candle: relay dulu, kalau gagal coba lagi pelan, lalu cadangan Binance Spot.
+const klinesOkx = (sym, tf, lim) => getJ(`${API}/okx/klines?symbol=${sym}&interval=${tf}&limit=${lim}`, 60000).then(a => a.map(k => ({t: k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[7]})));
+const klinesSafe = async (sym, tf, lim) => {
+  let err;
+  try { return await klines(sym, tf, lim); } catch (e) { err = e; }
+  await new Promise(r => setTimeout(r, 2500));
+  try { return await klines(sym, tf, lim); } catch (e) { err = e; }
+  if (SPOTMODE) throw err;
+  if (DATASRC === 'bybit') { try { const k = await klinesOkx(sym, tf, lim); if (k.length) { k.src = 'okx'; return k; } } catch (e) { err = new Error('Bybit: ' + err.message + ' · ' + e.message); } }
+  try { const k = await klinesSpot(sym, tf, lim); k.src = 'spot'; return k; } catch (e) { throw new Error(err.message + ' · Binance Spot juga tidak ada'); }
+};
 const tickers = async (fresh) => (await probe(), getJ(SPOTMODE ? SPOT + '/api/v3/ticker/24hr' : API + '/fapi/v1/ticker/24hr', fresh ? 0 : 60000));
 const tick1 = async sym => (await probe(), getJ((SPOTMODE ? SPOT + '/api/v3' : API + '/fapi/v1') + '/ticker/24hr?symbol=' + sym, 30000));
 const priceAll = async () => (await probe(), getJ((SPOTMODE ? SPOT + '/api/v3' : API + '/fapi/v1') + '/ticker/price', 0));
@@ -749,6 +761,7 @@ async function pool(items, n, fn, prog) {
   await Promise.all(Array.from({length: n}, async () => { while (i < items.length) { const k = i++; try { out[k] = await fn(items[k]); } catch (e) { out[k] = {err: e.message, ...items[k]}; } done++; prog && prog(done, items.length); } }));
   return out;
 }
+const srcTxt = g => { const o = g.filter(r => r.src === 'okx').map(r => r.b), s = g.filter(r => r.src === 'spot').map(r => r.b); return (o.length ? ` · ${o.length} koin dari OKX Futures (${o.join(', ')})` : '') + (s.length ? ` · ${s.length} koin dari Binance Spot (${s.join(', ')})` : ''); };
 const retry = async (f, n = 3) => { for (let a = 0; a < n; a++) { try { return await f(); } catch (e) { if (a === n - 1) throw e; await new Promise(r => setTimeout(r, (DATASRC === 'bybit' ? 1500 : 700) * (a + 1))); } } };
 const slim = (x, a) => ({s: x.s, b: x.b, v: x.v, ch: x.ch, ob: x.ob, tfi: x.tfi, p: a.t1.c, side: a.side, st: {s: a.st.s, brk: a.st.brk, dir: a.st.dir, strong: a.st.strong}, st4: a.st4,
   zs: {txt: a.zs.txt, code: a.zs.code, dist: a.zs.dist}, z: a.z && {top: a.z.top, bot: a.z.bot, kind: a.z.kind, tests: a.z.tests, fresh: a.z.fresh}, pl: a.pl, score: a.score, grade: a.grade, sig: a.sig, why: a.why,
@@ -765,17 +778,17 @@ async function runScan() {
     unlocks().catch(() => {});
     const btcR = AD.rets(kb.slice(-73)), btcT = kb[kb.length - 1].t;
     const rows = await pool(list, DATASRC === 'bybit' ? 2 : 6, async x => {
-      const k1 = await retry(() => klines(x.s, '1h', 499)); if (k1.length < 120) throw new Error('data kurang');
+      const k1 = await klinesSafe(x.s, '1h', 499); if (k1.length < 120) throw new Error('data kurang');
       KCACHE[x.s + '1h'] = k1;
       let k4 = null, a = AD.analyze(k1, null, {tf});
-      if (tf === '4h' || a.sig !== 'skip' || a.score >= 45) { try { k4 = await retry(() => klines(x.s, '4h', 300), 2); KCACHE[x.s + '4h'] = k4; a = AD.analyze(k1, k4, {tf}); } catch (e) {} }
-      const r = slim(x, a);
+      if (tf === '4h' || a.sig !== 'skip' || a.score >= 45) { try { k4 = await klinesSafe(x.s, '4h', 300); KCACHE[x.s + '4h'] = k4; a = AD.analyze(k1, k4, {tf}); } catch (e) {} }
+      const r = slim(x, a); if (k1.src) r.src = k1.src;
       r.ch1 = (k1[k1.length - 1].c / k1[k1.length - 2].c - 1) * 100;
       if (k1[k1.length - 1].t === btcT) { const pc = AD.pearson(AD.rets(k1.slice(-73)), btcR); if (pc) { r.corr = +pc.corr.toFixed(3); r.beta = +pc.beta.toFixed(3); } }
       const base = k1[k1.length - 25] && k1[k1.length - 25].c; if (base) r.c24 = k1.slice(-25).map(q => +((q.c / base - 1) * 100).toFixed(2));
       return r;
     }, (d, t) => $('#scProg').textContent = `Membaca chart ${d} dari ${t} koin…`);
-    for (let i = 0; i < rows.length; i++) if (rows[i] && rows[i].err) { $('#scProg').textContent = `Mencoba ulang ${list[i].b}…`; await new Promise(r => setTimeout(r, 800)); try { const k1 = await klines(list[i].s, '1h', 499), k4 = await klines(list[i].s, '4h', 300); KCACHE[list[i].s + '1h'] = k1; KCACHE[list[i].s + '4h'] = k4; const a = AD.analyze(k1, k4, {tf}); const r = slim(list[i], a); r.ch1 = (k1[k1.length - 1].c / k1[k1.length - 2].c - 1) * 100; rows[i] = r; } catch (e) {} }
+    for (let i = 0; i < rows.length; i++) if (rows[i] && rows[i].err) { $('#scProg').textContent = `Mencoba ulang ${list[i].b}…`; await new Promise(r => setTimeout(r, 800)); try { const k1 = await klinesSafe(list[i].s, '1h', 499), k4 = await klinesSafe(list[i].s, '4h', 300).catch(() => null); KCACHE[list[i].s + '1h'] = k1; KCACHE[list[i].s + '4h'] = k4; const a = AD.analyze(k1, k4, {tf}); const r = slim(list[i], a); if (k1.src) r.src = k1.src; r.ch1 = (k1[k1.length - 1].c / k1[k1.length - 2].c - 1) * 100; rows[i] = r; } catch (e) {} }
     const good = rows.filter(r => !r.err), failed = rows.filter(r => r.err).map(r => r.b), whyFail = rows.filter(r => r.err).slice(0, 3).map(r => r.b + ': ' + r.err).join(' | ');
     const chs = good.map(r => r.ch).sort((a, b) => a - b);
     const br = {n: good.length, h1: good.filter(r => r.d21 > 0).length / (good.length || 1) * 100, h4: good.filter(r => r.d21h4 > 0).length / (good.length || 1) * 100,
@@ -784,7 +797,7 @@ async function runScan() {
     const hist = LS.get('breadth', []); hist.push({t: Date.now(), h4: +br.h4.toFixed(1), h1: +br.h1.toFixed(1)}); LS.set('breadth', hist.slice(-120));
     LS.set('scan', {t: Date.now(), min, tf, rows: good, failed, br}); if (+S.autoS) LS.set('nextScan', nextScanAt());
     const ns = good.filter(r => r.sig === 'entry').length, nsp = good.filter(r => r.sig === 'siap').length;
-    $('#scProg').textContent = `Selesai: ${good.length} koin dibaca${failed.length ? ', gagal: ' + failed.join(', ') + ' (alasan: ' + whyFail + ')' : ', tidak ada yang gagal'}. ${ns} Entry, ${nsp} Siap-siap.`;
+    $('#scProg').textContent = `Selesai: ${good.length} koin dibaca${failed.length ? ', gagal: ' + failed.join(', ') + ' (alasan: ' + whyFail + ')' : ', tidak ada yang gagal'}${srcTxt(good)}. ${ns} Entry, ${nsp} Siap-siap.`;
   } catch (e) { $('#scProg').innerHTML = /membatasi/.test(e.message) ? `<div class="banner y" style="margin:0">${esc(e.message)}. Hasil scan terakhir tetap ditampilkan di bawah.</div>` : apiErr(e); }
   scanning = false; btn.disabled = false; btn.textContent = 'Scan sekarang';
   updLines(); updTick();
@@ -847,7 +860,7 @@ $('#scTable').onclick = e => {
 };
 const toggleWatch = b => { W = W.includes(b) ? W.filter(x => x !== b) : W.concat(b); saveMeta(); };
 let CURLIST = [], CD = {sym: null, tf: null, tok: 0};
-const getK = async sym => { if (!KCACHE[sym + '1h']) KCACHE[sym + '1h'] = await klines(sym, '1h', 499); if (!KCACHE[sym + '4h']) KCACHE[sym + '4h'] = await klines(sym, '4h', 300); return [KCACHE[sym + '1h'], KCACHE[sym + '4h']]; };
+const getK = async sym => { if (!KCACHE[sym + '1h']) KCACHE[sym + '1h'] = await klinesSafe(sym, '1h', 499); if (!KCACHE[sym + '4h']) KCACHE[sym + '4h'] = await klinesSafe(sym, '4h', 300); return [KCACHE[sym + '1h'], KCACHE[sym + '4h']]; };
 function navCoin(step) {
   if (!CURLIST.length) return;
   const i = CURLIST.indexOf(CD.sym), j = i < 0 ? 0 : Math.max(0, Math.min(CURLIST.length - 1, i + step));
