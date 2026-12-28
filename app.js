@@ -15,7 +15,7 @@ const DAYS = ['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];
 const CK = ['Pola rapi (flag/wedge/triangle) di H4','H4 sudah close, entry setelah close','Breakout valid di H4 (engulfing)','EMA 50 di atas EMA 200 (H2)','SL di bawah swing/ekor terakhir','Entry di body kotak / zona SnR','RR minimal 3 (dihitung dengan angka)','BTC searah dengan posisi','Bukan H-1 / hari H berita besar','SL lewat Position TP/SL, sisa order dibatalkan'];
 
 /* ---------- state ---------- */
-const DEF = {cap: 793, risk: 1, fee: 0.35, target: 3, start: 793, idr: 18000, url: '', key: '', theme: ''};
+const DEF = {cap: 793, risk: 1, fee: 0.35, target: 3, start: 793, idr: 18000, url: '', key: '', theme: '', autoM: 5, autoS: 1};
 let S = Object.assign({}, DEF, LS.get('settings', {}));
 let T = LS.get('trades', null);
 if (!Array.isArray(T)) { T = (window.SEED_TRADES || []).slice(); LS.set('trades', T); }
@@ -49,6 +49,7 @@ const years = () => [...new Set(T.map(t => (t.entry || '').slice(0, 4)).filter(B
 const dlg = $('#dlg');
 const openDlg = (title, html) => { $('#dlgTitle').textContent = title; $('#dlgBody').innerHTML = html; if (!dlg.open) dlg.showModal(); };
 $('#dlgClose').onclick = () => dlg.close();
+dlg.addEventListener('close', () => { if (typeof CD !== 'undefined') CD.sym = null; });
 dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
 const ask = (msg, okText = 'Ya, lanjut') => new Promise(res => {
   openDlg('Konfirmasi', `<p>${esc(msg)}</p><div class="chips"><button class="btn pri" id="askOk">${esc(okText)}</button><button class="btn" id="askNo">Batal</button></div>`);
@@ -106,10 +107,22 @@ const saveMeta = () => { saveLocal(); clearTimeout(saveMeta.t); saveMeta.t = set
 
 /* ---------- Binance data ---------- */
 const cache = {};
+// Batas Binance: 2400 "berat" per menit. Aplikasi menjaga pemakaiannya di bawah ~1500 supaya tidak diblokir sementara.
+const WLOG = [];
+const wOf = u => /klines/.test(u) ? (/limit=(\d+)/.test(u) && +RegExp.$1 >= 500 ? 5 : 2) : /ticker\/24hr(?!\?symbol)|premiumIndex(?!\?symbol)/.test(u) ? 40 : /exchangeInfo/.test(u) ? 1 : /binance/.test(u) ? 1 : 0;
+async function budget(w) {
+  if (!w) return;
+  for (;;) { const now = Date.now(); while (WLOG.length && now - WLOG[0][0] > 60000) WLOG.shift(); const used = WLOG.reduce((a, x) => a + x[1], 0); if (used + w <= 1500) { WLOG.push([now, w]); return; } await new Promise(r => setTimeout(r, 1500)); }
+}
+let COOL = 0;
 async function getJ(url, ttl = 0) {
   const c = cache[url];
   if (c && Date.now() - c.t < ttl) return c.d;
-  const r = await fetch(url);
+  if (/binance/.test(url) && Date.now() < COOL) throw new Error('Binance sedang membatasi permintaan, tunggu ' + Math.ceil((COOL - Date.now()) / 1000) + ' detik');
+  await budget(wOf(url));
+  let r;
+  try { r = await fetch(url); } catch (e) { if (/fapi\.binance/.test(url)) probe.p = null; throw e; }
+  if (r.status === 429 || r.status === 418) { COOL = Date.now() + (r.status === 418 ? 300000 : 70000); throw new Error('Binance membatasi permintaan (terlalu sering scan). Tunggu ' + (r.status === 418 ? '5 menit' : '1 menit')); }
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const d = await r.json();
   cache[url] = {t: Date.now(), d};
@@ -304,13 +317,73 @@ function updTick() {
   const T = (l, val, sub, g) => `<div class="t" style="--tc:${g}"><span>${l}</span><b>${val}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
   const items = [];
   if (BTC) items.push(T('BTC', '$' + price(BTC.price), `<span class="${cls(BTC.chg)}">${pct(BTC.chg, 2)}</span> 24j`, 'var(--g3)'));
-  items.push(T('Arah BTC (H4)', esc(v.label), v.risk && v.risk !== '–' ? 'risk ' + esc(v.risk) : '', v.c === 'g' ? 'var(--g6)' : v.c === 'r' ? 'var(--g5)' : 'var(--g3)'));
+  const mb = marketBias(); items.push(T('Rekomendasi', `<span class="${mb.col === 'g' ? 'up' : mb.col === 'r' ? 'dn' : ''}" style="${mb.col === 'y' ? 'color:var(--warn)' : ''}">${mb.act}</span>`, 'skor ' + (mb.score > 0 ? '+' : '') + mb.score, mb.col === 'g' ? 'var(--g6)' : mb.col === 'r' ? 'var(--g5)' : 'var(--g3)'));
+  items.push(T('Arah BTC (H4)', esc(v.label), v.risk && v.risk !== '–' ? 'risk ' + esc(v.risk) : '', 'var(--g3)'));
+  const lm = LS.get('lastM', 0); if (lm) items.push(T('Update', fmtHM(lm) + ' WIB', ago(lm), 'var(--g4)'));
   if (f != null) items.push(T('Fear & Greed', `<span style="color:${f <= 44 ? 'var(--dn)' : f <= 55 ? 'var(--warn)' : 'var(--up)'}">${f}</span>`, f <= 24 ? 'Takut ekstrem' : f <= 44 ? 'Takut' : f <= 55 ? 'Netral' : f <= 75 ? 'Serakah' : 'Serakah ekstrem', 'var(--g2)'));
   if (dom) { items.push(T('BTC.D', n2(dom.btc, 2) + '%', '', 'var(--g3)')); items.push(T('USDT.D', n2(dom.usdt, 2) + '%', '', 'var(--g1)')); items.push(T('TOTAL3', big(dom.t3), '', 'var(--g2)')); }
   if (fr != null) items.push(T('Funding BTC', `<span class="${fr > 0.03 ? 'dn' : fr < 0 ? 'up' : ''}">${sgn(fr, 4)}%</span>`, '', 'var(--g4)'));
   if (sc && sc.br) items.push(T('Breadth H4', n2(sc.br.h4, 0) + '%', 'di atas EMA21', 'var(--g6)'));
   const ns = newsStatus(); items.push(T('Berita', ns.block ? '<span class="dn">Jangan order</span>' : '<span class="up">Aman</span>', '', ns.block ? 'var(--g5)' : 'var(--g1)'));
   el.innerHTML = items.join('');
+  if (cur === 'market') renderBias();
+}
+/* ---------- waktu update & jadwal otomatis ---------- */
+const fmtFull = t => { const d = new Date(t); return `${DAYS[d.getDay()]}, ${d.getDate()} ${MON[d.getMonth()]} ${d.getFullYear()} · ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())} WIB`; };
+const fmtHM = t => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'baru saja' : m < 60 ? m + ' menit lalu' : Math.floor(m / 60) + ' jam ' + (m % 60) + ' menit lalu'; };
+const nextScanAt = () => { const n = +S.autoS || 0; if (!n) return null; const d = new Date(); d.setMinutes(2, 0, 0); while (d.getTime() <= Date.now() || d.getHours() % n) d.setTime(d.getTime() + 3600e3); return d.getTime(); };
+function updLines() {
+  const lm = LS.get('lastM', 0), m = +S.autoM || 0, sc = LS.get('scan', null), ns = nextScanAt();
+  const mu = $('#mUpd'); if (mu) mu.innerHTML = `<span><span class="dot"></span>Terakhir diperbarui: <b>${lm ? fmtFull(lm) : '–'}</b> ${lm ? `<span class="note">(${ago(lm)})</span>` : ''}</span><span>Update otomatis: <b>${m ? 'tiap ' + m + ' menit' : 'mati'}</b>${m && lm ? ` · berikutnya <b>${fmtHM(lm + m * 60000)} WIB</b>` : ''}</span><span class="note">Ubah di Pengaturan → Update otomatis</span>`;
+  const su = $('#scUpd'); if (su) su.innerHTML = `<span><span class="dot"></span>Scan terakhir: <b>${sc ? fmtFull(sc.t) : 'belum pernah'}</b> ${sc ? `<span class="note">(${ago(sc.t)})</span>` : ''}</span><span>Scan otomatis: <b>${+S.autoS ? 'tiap ' + S.autoS + ' jam' : 'mati'}</b>${ns ? ` · berikutnya <b>${fmtHM(ns)} WIB</b>` : ''}</span><span class="note">Pola dibaca dari candle H1 yang sudah close. Candle berikutnya close ${fmtHM(Math.ceil((Date.now() + 1) / 3600e3) * 3600e3)} WIB.</span>`;
+}
+async function autoTick() {
+  const m = +S.autoM || 0, lm = LS.get('lastM', 0);
+  if (m && Date.now() - lm >= m * 60000 && document.visibilityState !== 'hidden') {
+    try { await loadBTC(true); loadFNG(); loadDom(); LS.set('lastM', Date.now()); if (cur === 'market') renderMarket(); } catch (e) {}
+  }
+  const ns = LS.get('nextScan', 0);
+  if (+S.autoS && ns && Date.now() >= ns && !scanning) { LS.set('nextScan', nextScanAt()); runScan(); }
+  else if (+S.autoS && !ns) LS.set('nextScan', nextScanAt());
+  updLines();
+}
+/* ---------- rekomendasi arah market ---------- */
+function marketBias() {
+  const f = [], add = (name, val, pts, det) => f.push({name, val, pts, det});
+  if (BTC) {
+    const d1 = BTC.ST['1d'].dir, d4 = BTC.ST['4h'].dir, e4 = BTC.T['4h'].up;
+    add('Struktur BTC 1D', BTC.ST['1d'].s, d1 * 25, 'Arah besar (pasangan entry H1)');
+    add('Struktur BTC H4', BTC.ST['4h'].s, d4 * 20, 'Konfirmasi arah menengah');
+    add('EMA 50/200 BTC H4', e4 == null ? '–' : e4 ? '50 > 200' : '50 < 200', e4 == null ? 0 : e4 ? 10 : -10, 'Filter tren trade plan');
+  } else add('BTC', 'memuat…', 0, '');
+  const sc = LS.get('scan', null);
+  if (sc && sc.br) { const b = sc.br.h4; add('Market breadth H4', n2(b, 0) + '% di atas EMA21', b >= 60 ? 15 : b <= 40 ? -15 : 0, b >= 60 ? 'Mayoritas koin kuat' : b <= 40 ? 'Mayoritas koin lemah' : 'Campuran'); }
+  else add('Market breadth H4', 'jalankan scan', 0, 'Belum ada data');
+  const hist = LS.get('dom', []), now = LS.get('domNow', null), old = hist.slice().reverse().find(x => Date.now() - x.t >= 20 * 3600e3);
+  if (now && old) { const d = now.usdt - old.usdt; add('USDT.D 24 jam', sgn(d, 2) + ' poin', d < -0.05 ? 10 : d > 0.05 ? -10 : 0, d < -0.05 ? 'Uang masuk ke kripto' : d > 0.05 ? 'Uang keluar ke stablecoin' : 'Datar'); }
+  else add('USDT.D 24 jam', now ? n2(now.usdt, 2) + '%' : '–', 0, 'Riwayat 24 jam belum cukup');
+  const fr = LS.get('frBTC', null);
+  if (fr != null) add('Funding BTC', sgn(fr, 4) + '%', fr > 0.03 ? -5 : fr < 0 ? 5 : 0, fr > 0.03 ? 'Long terlalu ramai' : fr < 0 ? 'Short ramai (rawan squeeze naik)' : 'Normal');
+  const fg = LS.get('fngv', null);
+  const score = Math.max(-100, Math.min(100, f.reduce((p, x) => p + x.pts, 0)));
+  const act = score >= 30 ? 'LONG' : score <= -30 ? 'SHORT' : score >= 10 ? 'LONG SELEKTIF' : score <= -10 ? 'SHORT SELEKTIF' : 'TUNGGU';
+  const notes = [];
+  if (fg != null && fg <= 20) notes.push(`Fear & Greed ${fg} (takut ekstrem): hindari short di harga bawah, tunggu pantulan ke supply.`);
+  if (fg != null && fg >= 80) notes.push(`Fear & Greed ${fg} (serakah ekstrem): jangan kejar long, ambil profit lebih disiplin.`);
+  const ns = newsStatus(); if (ns.block) notes.push(ns.txt + ' → tidak ada order baru.');
+  return {score, act, f, notes, col: act.startsWith('LONG') ? 'g' : act.startsWith('SHORT') ? 'r' : 'y'};
+}
+function renderBias() {
+  const el = $('#biasBox'); if (!el) return;
+  const b = marketBias(), pos = (b.score + 100) / 2;
+  const txt = {LONG: 'Cari setup LONG (bull flag / falling wedge di demand + trendline naik). Short hanya kalau polanya sangat jelas.', SHORT: 'Cari setup SHORT (bear flag / rising wedge di supply + trendline turun). Tidak ada long.', 'LONG SELEKTIF': 'Condong naik tapi belum kuat. Long hanya di koin dengan pola paling rapi, risk 0,5%.', 'SHORT SELEKTIF': 'Condong turun tapi belum kuat. Short hanya di koin dengan pola paling rapi, risk 0,5%.', TUNGGU: 'Arah belum jelas. Tunggu, atau ambil hanya pola A+ dengan risk kecil.'}[b.act];
+  el.innerHTML = `<div class="card" style="--bar:${b.col === 'g' ? 'var(--g6)' : b.col === 'r' ? 'var(--g5)' : 'var(--g3)'}"><h2>Rekomendasi arah hari ini</h2><div class="bias">
+    <div><div class="note" style="text-transform:uppercase;letter-spacing:.06em">Arah</div><div class="big ${b.col === 'g' ? 'up' : b.col === 'r' ? 'dn' : ''}" style="${b.col === 'y' ? 'color:var(--warn)' : ''}">${b.act}</div>
+      <div class="meter"><i style="left:calc(${pos}% - 3px)"></i></div><div class="row note"><span>SHORT −100</span><b style="color:var(--ink)">${b.score > 0 ? '+' : ''}${b.score}</b><span>+100 LONG</span></div>
+      <p style="margin:10px 0 0">${esc(txt)}</p>${b.notes.map(n => `<div class="banner y" style="margin:8px 0 0;padding:8px 10px">${esc(n)}</div>`).join('')}</div>
+    <div class="scroll"><table><thead><tr><th class="name">Faktor</th><th>Kondisi</th><th class="n">Poin</th><th>Arti</th></tr></thead><tbody>${b.f.map(x => `<tr><td class="name"><b>${esc(x.name)}</b></td><td>${esc(x.val)}</td><td class="n ${x.pts > 0 ? 'up' : x.pts < 0 ? 'dn' : ''}"><b>${x.pts > 0 ? '▲ +' + x.pts : x.pts < 0 ? '▼ ' + x.pts : '• 0'}</b></td><td class="note">${esc(x.det)}</td></tr>`).join('')}</tbody></table>
+    <p class="note">Poin positif = mendukung long, negatif = mendukung short. ≥ +30 LONG · ≤ −30 SHORT · di antaranya selektif/tunggu. Dihitung ulang setiap data market diperbarui.</p></div></div></div>`;
 }
 /* =========================================================
    MARKET
@@ -378,7 +451,7 @@ async function renderMarket(force) {
   renderEvents();
   $('#btcTf').innerHTML = TFS.map(([t, l]) => `<button class="chip ${t === btcTf ? 'on' : ''}" data-tf="${t}">${l}</button>`).join('');
   try {
-    await loadBTC(force);
+    await loadBTC(force); LS.set('lastM', Date.now()); renderBias(); updLines();
     const v = btcVerdict(BTC), st = await stats(sortT(T));
     $('#btcTime').textContent = 'update ' + new Date(BTC.t).toLocaleTimeString('id-ID', {hour: '2-digit', minute: '2-digit'});
     const fng = LS.get('fngv', null), fund = BTC.fund;
@@ -397,7 +470,7 @@ async function renderMarket(force) {
   } catch (e) { $('#btcBox').innerHTML = apiErr(e); }
   loadFNG(); loadFut(); loadUnlocks(); loadMovers(); loadDom(); renderBreadth(); loadFunding(); loadOI(); renderCorr(); loadChain();
 }
-const apiErr = e => `<div class="banner r" style="margin:0">Gagal memuat data (${esc(e.message)}). Cek koneksi internet. Kalau jaringanmu memblokir binance.com, coba data seluler atau DNS lain.</div>`;
+const apiErr = e => `<div class="banner r" style="margin:0">Gagal memuat data (${esc(e.message)}). Penyebab paling sering: koneksi putus sebentar, terlalu sering scan (Binance membatasi sementara), atau jaringan memblokir binance.com. Tunggu 1–2 menit lalu coba lagi. Kalau tetap gagal, ganti jaringan (misalnya hotspot HP).</div>`;
 function drawBTCChart() {
   if (!BTC) return;
   const k = BTC.K[btcTf], r = BTC.SR[btcTf];
@@ -406,25 +479,29 @@ function drawBTCChart() {
 $('#btcTf').onclick = e => { const b = e.target.closest('[data-tf]'); if (!b) return; btcTf = b.dataset.tf; $$('#btcTf .chip').forEach(c => c.classList.toggle('on', c === b)); drawBTCChart(); };
 const EMA_COL = {21: '#e0a100', 50: '#2f6bff', 200: '#e5484d'};
 function drawCandles(svg, k, o = {}) {
-  const show = o.show || 110, w = svg.clientWidth || 600, h = +svg.getAttribute('height') || 260, p = 8, right = 66;
+  const show = o.show || 110, fut = o.future || 0, w = svg.clientWidth || 600, h = +svg.getAttribute('height') || 260, p = 8, right = 70;
   const c = k.map(x => x.c), st = Math.max(0, k.length - show), ks = k.slice(st);
   const E = (o.emas || [50, 200]).map(n => [n, AD.ema(c, n)]);
   const vals = ks.flatMap(x => [x.h, x.l]);
-  (o.lines || []).forEach(l => vals.push(l.p)); if (o.zone) vals.push(o.zone.top, o.zone.bot);
-  let hi = Math.max(...vals), lo = Math.min(...vals); const pad0 = (hi - lo) * 0.04; hi += pad0; lo -= pad0;
-  const cw = (w - right - p) / ks.length, sy = v => p + (hi - v) / ((hi - lo) || 1) * (h - 2 * p - 14), sx = i => p + i * cw + cw / 2;
+  (o.lines || []).forEach(l => vals.push(l.p)); if (o.zone) vals.push(o.zone.top, o.zone.bot); if (o.rr) vals.push(o.rr.tp, o.rr.sl);
+  let hi = Math.max(...vals), lo = Math.min(...vals); const pad0 = (hi - lo) * 0.05; hi += pad0; lo -= pad0;
+  const cw = (w - right - p) / (ks.length + fut), sy = v => p + (hi - v) / ((hi - lo) || 1) * (h - 2 * p - 14), sx = i => p + i * cw + cw / 2, xEnd = w - right;
   let g = '';
-  if (o.zone) { const zi = Math.max(0, (o.zone.i || 0) - st); g += `<rect x="${sx(zi) - cw / 2}" y="${sy(o.zone.top)}" width="${w - right - sx(zi) + cw / 2}" height="${Math.max(2, sy(o.zone.bot) - sy(o.zone.top))}" fill="${o.zone.side === 1 ? 'var(--up)' : 'var(--dn)'}" opacity=".16"/>`; }
+  // grid
+  for (let q = 1; q < 5; q++) { const yy = p + (h - 2 * p - 14) * q / 5; g += `<line x1="${p}" x2="${xEnd}" y1="${yy}" y2="${yy}" stroke="var(--line)" stroke-width=".6"/>`; }
+  if (o.zone) { const zi = Math.max(0, (o.zone.i || 0) - st); g += `<rect x="${sx(zi) - cw / 2}" y="${sy(o.zone.top)}" width="${xEnd - sx(zi) + cw / 2}" height="${Math.max(2, sy(o.zone.bot) - sy(o.zone.top))}" fill="#16d0e8" opacity=".18"/><line x1="${sx(zi)}" x2="${xEnd}" y1="${sy(o.zone.top)}" y2="${sy(o.zone.top)}" stroke="#16d0e8" stroke-width=".8"/><line x1="${sx(zi)}" x2="${xEnd}" y1="${sy(o.zone.bot)}" y2="${sy(o.zone.bot)}" stroke="#16d0e8" stroke-width=".8"/><text x="${sx(zi) + 4}" y="${sy(o.zone.top) - 4}" style="fill:#16d0e8;font-size:10px">Zona SnR flip</text>`; }
+  if (o.rr) { const x0 = sx(ks.length - 1), r = o.rr, up = r.tp > r.entry; g += `<rect x="${x0}" y="${sy(Math.max(r.entry, r.tp))}" width="${xEnd - x0}" height="${Math.abs(sy(r.tp) - sy(r.entry))}" fill="#22e39a" opacity=".22"/><rect x="${x0}" y="${sy(Math.max(r.entry, r.sl))}" width="${xEnd - x0}" height="${Math.abs(sy(r.sl) - sy(r.entry))}" fill="#ff5c72" opacity=".25"/><text x="${x0 + 4}" y="${sy(r.tp) + (up ? 12 : -4)}" style="fill:var(--up);font-size:10px;font-weight:700">TP ${n2(Math.abs(r.tp - r.entry) / r.entry * 100, 2)}% · ${n2(r.rr, 2)}R</text><text x="${x0 + 4}" y="${sy(r.sl) + (up ? 12 : -4)}" style="fill:var(--dn);font-size:10px;font-weight:700">SL ${n2(Math.abs(r.entry - r.sl) / r.entry * 100, 2)}%</text>`; }
   ks.forEach((x, i) => { const up = x.c >= x.o, col = up ? 'var(--up)' : 'var(--dn)'; g += `<line x1="${sx(i)}" x2="${sx(i)}" y1="${sy(x.h)}" y2="${sy(x.l)}" stroke="${col}"/><rect x="${sx(i) - cw * .35}" y="${Math.min(sy(x.o), sy(x.c))}" width="${Math.max(1, cw * .7)}" height="${Math.max(1, Math.abs(sy(x.o) - sy(x.c)))}" fill="${col}"/>`; });
   const span = hi - lo;
-  E.forEach(([n, a]) => { let seg = [], segs = []; a.slice(st).forEach((v, i) => { if (v == null || v > hi + span * 0.15 || v < lo - span * 0.15) { if (seg.length > 1) segs.push(seg); seg = []; } else seg.push(sx(i).toFixed(1) + ',' + Math.max(0, Math.min(h - 14, sy(v))).toFixed(1)); }); if (seg.length > 1) segs.push(seg); segs.forEach(sg => g += `<polyline points="${sg.join(' ')}" fill="none" stroke="${EMA_COL[n] || '#888'}" stroke-width="1.6"/>`); });
-  (o.segs || []).forEach(q => { const a0 = q.i0 - st, a1 = q.i1 - st; if (a1 < 0) return; g += `<line x1="${sx(Math.max(0, a0))}" y1="${sy(q.p0 + (q.p1 - q.p0) * (Math.max(0, a0) - a0) / ((a1 - a0) || 1))}" x2="${sx(a1)}" y2="${sy(q.p1)}" stroke="${q.col}" stroke-width="2" stroke-dasharray="6 3"/>`; });
-  let lastY = -99; (o.lines || []).slice().sort((x, y) => y.p - x.p).forEach(l => { const ly = Math.max(sy(l.p) + 4, lastY + 12); lastY = ly; g += `<line x1="${p}" x2="${w - right}" y1="${sy(l.p)}" y2="${sy(l.p)}" stroke="${l.col}" stroke-dasharray="5 4" stroke-width="1.4"/><text x="${w - right + 4}" y="${ly}" style="fill:${l.col}">${l.label ? esc(l.label) + ' ' : ''}${price(l.p)}</text>`; });
+  E.forEach(([n, a]) => { let seg = [], segs = []; a.slice(st).forEach((v, i) => { if (v == null || v > hi + span * 0.15 || v < lo - span * 0.15) { if (seg.length > 1) segs.push(seg); seg = []; } else seg.push(sx(i).toFixed(1) + ',' + Math.max(0, Math.min(h - 14, sy(v))).toFixed(1)); }); if (seg.length > 1) segs.push(seg); segs.forEach(sg => g += `<polyline points="${sg.join(' ')}" fill="none" stroke="${EMA_COL[n] || '#888'}" stroke-width="1.3" opacity=".8"/>`); });
+  (o.segs || []).forEach(q => { const a0 = q.i0 - st, a1 = q.i1 - st; if (a1 < 0) return; const b0 = Math.max(0, a0), v0 = q.p0 + (q.p1 - q.p0) * (b0 - a0) / ((a1 - a0) || 1); g += `<line x1="${sx(b0)}" y1="${sy(v0)}" x2="${Math.min(xEnd, sx(a1))}" y2="${sy(q.p1)}" stroke="${q.col}" stroke-width="${q.w || 2}" ${q.dash ? `stroke-dasharray="${q.dash}"` : ''}/>${q.label ? `<text x="${sx(b0) + 4}" y="${sy(v0) + 14}" style="fill:${q.col};font-size:10px">${esc(q.label)}</text>` : ''}`; });
+  let lastY = -99; (o.lines || []).slice().sort((x, y) => y.p - x.p).forEach(l => { const ly = Math.max(sy(l.p) + 4, lastY + 12); lastY = ly; g += `<line x1="${p}" x2="${xEnd}" y1="${sy(l.p)}" y2="${sy(l.p)}" stroke="${l.col}" stroke-dasharray="5 4" stroke-width="1.2"/><text x="${xEnd + 4}" y="${ly}" style="fill:${l.col}">${l.label ? esc(l.label) + ' ' : ''}${price(l.p)}</text>`; });
   const last = ks[ks.length - 1];
   const nearL = (o.lines || []).some(l => Math.abs(sy(l.p) - sy(last.c)) < 12);
-  g += `<line x1="${p}" x2="${w - right}" y1="${sy(last.c)}" y2="${sy(last.c)}" stroke="var(--mute)" stroke-dasharray="2 3"/>${nearL ? '' : `<text x="${w - right + 4}" y="${sy(last.c) + 4}" style="fill:var(--ink)">${price(last.c)}</text>`}<text x="${w - right + 4}" y="${sy(hi) + 10}">${price(hi)}</text><text x="${w - right + 4}" y="${sy(lo)}">${price(lo)}</text>`;
+  g += `<line x1="${p}" x2="${xEnd}" y1="${sy(last.c)}" y2="${sy(last.c)}" stroke="var(--mute)" stroke-dasharray="2 3"/>${nearL ? '' : `<text x="${xEnd + 4}" y="${sy(last.c) + 4}" style="fill:var(--ink)">${price(last.c)}</text>`}<text x="${xEnd + 4}" y="${sy(hi) + 10}">${price(hi)}</text><text x="${xEnd + 4}" y="${sy(lo)}">${price(lo)}</text>`;
+  if (o.mark) o.mark.forEach(mk => { const ii = mk.i - st; if (ii < 0) return; g += `<text x="${sx(ii)}" y="${sy(mk.p) + (mk.below ? 16 : -8)}" text-anchor="middle" style="fill:${mk.col || 'var(--ink)'};font-size:10px;font-weight:700">${esc(mk.t)}</text>`; });
   const d0 = new Date(ks[0].t), d1 = new Date(last.t);
-  g += `<text x="${p}" y="${h - 2}">${d0.getDate()} ${MON[d0.getMonth()]}</text><text x="${w - right}" y="${h - 2}" text-anchor="end">${d1.getDate()} ${MON[d1.getMonth()]} ${pad(d1.getHours())}:00</text>`;
+  g += `<text x="${p}" y="${h - 2}">${d0.getDate()} ${MON[d0.getMonth()]}</text><text x="${sx(ks.length - 1)}" y="${h - 2}" text-anchor="end">${d1.getDate()} ${MON[d1.getMonth()]} ${pad(d1.getHours())}:00</text>`;
   svg.innerHTML = g;
 }
 function gauge(v) {
@@ -674,20 +751,20 @@ async function pool(items, n, fn, prog) {
 const retry = async (f, n = 3) => { for (let a = 0; a < n; a++) { try { return await f(); } catch (e) { if (a === n - 1) throw e; await new Promise(r => setTimeout(r, 700 * (a + 1))); } } };
 const slim = (x, a) => ({s: x.s, b: x.b, v: x.v, ch: x.ch, ob: x.ob, tfi: x.tfi, p: a.t1.c, side: a.side, st: {s: a.st.s, brk: a.st.brk, dir: a.st.dir, strong: a.st.strong}, st4: a.st4,
   zs: {txt: a.zs.txt, code: a.zs.code, dist: a.zs.dist}, z: a.z && {top: a.z.top, bot: a.z.bot, kind: a.z.kind, tests: a.z.tests, fresh: a.z.fresh}, pl: a.pl, score: a.score, grade: a.grade, sig: a.sig, why: a.why,
-  cp: a.cp && {bars: a.cp.bars, pattern: a.cp.pattern, ok: a.cp.ok}, t2up: a.t2.up, d21: a.t1.d21, d21h4: a.t4.d21, atrPct: a.atrPct, pb: a.pb.ok});
+  cp: a.cp && {bars: a.cp.bars, pattern: a.cp.pattern, ok: a.cp.ok}, fz: a.fs && {z: !!a.fs.zoneOk, t: !!a.fs.tlOk, b: !!a.fs.breakout, n: (a.fs.checks || []).filter(c => c.ok === true).length, m: (a.fs.checks || []).length}, rec: a.rec && a.rec.act, t2up: a.t2.up, d21: a.t1.d21, d21h4: a.t4.d21, atrPct: a.atrPct, pb: a.pb.ok});
 async function runScan() {
   if (scanning) return; scanning = true;
   const min = +$('#scVol').value, tf = $('#scTF').value, btn = $('#scRun'); btn.disabled = true; btn.textContent = 'Scanning…';
   try {
     $('#scProg').textContent = 'Mengambil daftar koin…';
-    const [info, tk, kb] = await Promise.all([exInfo(), tickers(true), klines('BTCUSDT', '1h', 500)]);
+    const [info, tk, kb] = await retry(() => Promise.all([exInfo(), tickers(true), klines('BTCUSDT', '1h', 499)]), 3);
     const tradfi = $('#scTradfi').checked; LS.set('tradfi', tradfi);
     const ok = new Map(info.filter(x => tradfi || isCrypto(x)).map(x => [x.s, x]));
     const list = tk.filter(t => ok.has(t.symbol) && +t.quoteVolume >= min).map(t => ({s: t.symbol, b: ok.get(t.symbol).b, v: +t.quoteVolume, ch: +t.priceChangePercent, ob: ok.get(t.symbol).ob, tfi: !isCrypto(ok.get(t.symbol))})).sort((a, b) => b.v - a.v);
     unlocks().catch(() => {});
     const btcR = AD.rets(kb.slice(-73)), btcT = kb[kb.length - 1].t;
     const rows = await pool(list, 6, async x => {
-      const k1 = await retry(() => klines(x.s, '1h', 500)); if (k1.length < 120) throw new Error('data kurang');
+      const k1 = await retry(() => klines(x.s, '1h', 499)); if (k1.length < 120) throw new Error('data kurang');
       KCACHE[x.s + '1h'] = k1;
       let k4 = null, a = AD.analyze(k1, null, {tf});
       if (tf === '4h' || a.sig !== 'skip' || a.score >= 45) { try { k4 = await retry(() => klines(x.s, '4h', 300), 2); KCACHE[x.s + '4h'] = k4; a = AD.analyze(k1, k4, {tf}); } catch (e) {} }
@@ -703,11 +780,12 @@ async function runScan() {
       up: good.filter(r => r.st4 && r.st4.dir === 1).length, dn: good.filter(r => r.st4 && r.st4.dir === -1).length, green: good.filter(r => r.ch > 0).length / (good.length || 1) * 100, med: chs[Math.floor(chs.length / 2)] || 0};
     br.side = br.n - br.up - br.dn;
     const hist = LS.get('breadth', []); hist.push({t: Date.now(), h4: +br.h4.toFixed(1), h1: +br.h1.toFixed(1)}); LS.set('breadth', hist.slice(-120));
-    LS.set('scan', {t: Date.now(), min, tf, rows: good, failed, br});
+    LS.set('scan', {t: Date.now(), min, tf, rows: good, failed, br}); if (+S.autoS) LS.set('nextScan', nextScanAt());
     const ns = good.filter(r => r.sig === 'entry').length, nsp = good.filter(r => r.sig === 'siap').length;
     $('#scProg').textContent = `Selesai: ${good.length} koin dibaca${failed.length ? ', gagal: ' + failed.join(', ') : ', tidak ada yang gagal'}. ${ns} Entry, ${nsp} Siap-siap.`;
-  } catch (e) { $('#scProg').innerHTML = apiErr(e); }
+  } catch (e) { $('#scProg').innerHTML = /membatasi/.test(e.message) ? `<div class="banner y" style="margin:0">${esc(e.message)}. Hasil scan terakhir tetap ditampilkan di bawah.</div>` : apiErr(e); }
   scanning = false; btn.disabled = false; btn.textContent = 'Scan sekarang';
+  updLines(); updTick();
   drawScan();
 }
 function renderScreener() {
@@ -720,9 +798,10 @@ function renderScreener() {
   if (!BTC) loadBTC().then(() => cur === 'screener' && renderScreener()).catch(() => {});
   if (sc) { $('#scProg').textContent = `Scan terakhir ${new Date(sc.t).toLocaleString('id-ID', {dateStyle: 'medium', timeStyle: 'short'})} · ${sc.rows.length} koin (vol ≥ ${big(sc.min)}, struktur ${sc.tf === '4h' ? 'H4' : 'H1'})${sc.failed && sc.failed.length ? ' · gagal: ' + sc.failed.join(', ') : ''}.`; if (sc.tf) $('#scTF').value = sc.tf; }
   renderAlerts();
+  updLines();
   drawScan();
 }
-const polaCell = cp => !cp || !cp.bars ? '<span class="note">–</span>' : `<span class="tag ${cp.ok ? 'g' : /bukan|Belum|Baru/.test(cp.pattern) ? '' : 'y'}">${esc(cp.pattern.replace(' (bukan kompresi)', ''))}</span><br><span class="note">${cp.bars} jam ${cp.ok ? '✅' : cp.bars >= 18 ? '· belum rapi' : '❌'}</span>`;
+const polaCell = (cp, fz) => !cp || !cp.bars ? '<span class="note">–</span>' : `<span class="tag ${cp.ok ? 'g' : /lanjut|Belum|Baru|Masih/.test(cp.pattern) ? '' : 'y'}">${esc(cp.pattern)}</span> <span class="note">${cp.bars} jam ${cp.ok ? '✅' : cp.bars >= 10 && cp.bars < 18 ? '🟡' : '❌'}</span>${fz ? `<br><span class="note" title="Zona SnR · Trendline · Break">${fz.z ? '🟢' : '⚪'}Zona ${fz.t ? '🟢' : '⚪'}TL ${fz.b ? '🟢' : '⏳'}Break · ${fz.n}/${fz.m}</span>` : ''}`;
 const stCell = r => `<span class="tag ${r.st.dir === 1 ? 'g' : r.st.dir === -1 ? 'r' : 'y'}">${esc(r.st.s)}</span>${r.st.brk ? `<br><span class="note">${esc(r.st.brk)}</span>` : ''}`;
 const zsCls = c => ({rej: 'g', in: 'g', near: 'y', toward: '', far: '', left: '', broken: 'r', none: ''})[c] || '';
 function drawScan() {
@@ -737,16 +816,17 @@ function drawScan() {
   if (scFilter === 'short') rows = rows.filter(r => r.side === -1 && r.sig !== 'skip');
   if (scFilter === 'watch') rows = rows.filter(r => W.includes(r.b));
   if (only && v.dir !== 'side') rows = rows.filter(r => r.side === (v.dir === 'up' ? 1 : -1));
-  rows.sort((a, b) => SIG[a.sig][2] - SIG[b.sig][2] || ((b.cp && b.cp.ok) - (a.cp && a.cp.ok)) || b.score - a.score || b.v - a.v);
+  if ($('#scSort') && $('#scSort').value === 'vol') rows.sort((a, b) => b.v - a.v); else rows.sort((a, b) => SIG[a.sig][2] - SIG[b.sig][2] || ((b.cp && b.cp.ok) - (a.cp && a.cp.ok)) || b.score - a.score || b.v - a.v);
   $('#scEmpty').hidden = rows.length > 0; $('#scEmpty').textContent = rows.length ? '' : 'Tidak ada koin di filter ini.';
   const now = Date.now();
+  CURLIST = rows.map(r => r.s);
   tb.innerHTML = rows.slice(0, 400).map(r => { const s = SIG[r.sig], ti = tier(r.v), isNew = r.ob && now - r.ob < 90 * 864e5, sideTxt = r.side === 1 ? 'LONG' : r.side === -1 ? 'SHORT' : ''; return `<tr class="click" data-s="${esc(r.s)}">
     <td><button class="btn sm ghost" data-w="${esc(r.b)}" aria-label="Watchlist">${W.includes(r.b) ? '★' : '☆'}</button></td>
     <td class="name"><b>${esc(r.b)}</b>${r.tfi ? ' <span class="tag" style="background:rgba(155,107,255,.18);color:#b99bff">Saham/komoditas</span>' : ''}${isNew ? ' <span class="tag y">baru</span>' : ''}${(u => u ? ` <span class="tag r" title="Token unlock ${new Date(u.d).toLocaleDateString('id-ID')}">⚠️ unlock ${Math.max(0, Math.ceil((u.d - Date.now()) / 864e5))} hari</span>` : '')(unlockOf(r.b))}</td>
     <td class="n">${price(r.p)}</td><td class="n ${cls(r.ch1)}">${pct(r.ch1)}</td><td class="n ${cls(r.ch)}">${pct(r.ch)}</td>
     <td>${stCell(r)}</td>
     <td><span class="tag ${zsCls(r.zs.code)}">${esc(r.zs.txt)}</span>${r.zs.dist != null && !['rej', 'in', 'broken'].includes(r.zs.code) ? `<br><span class="note">${n2(r.zs.dist, 1)} ATR</span>` : ''}</td>
-    <td>${polaCell(r.cp)}</td>
+    <td>${polaCell(r.cp, r.fz)}</td>
     <td>${r.sig === 'skip' ? '<span class="note">–</span>' : `<span class="tag ${r.sig === 'entry' ? (r.side === 1 ? 'g' : 'r') : s[1]}">${r.sig === 'entry' ? sideTxt : s[0]}</span>${r.sig !== 'entry' ? `<br><span class="note">${sideTxt}</span>` : ''}`}</td>
     <td><b>${r.grade !== '–' ? esc(r.grade) + ' ' : ''}${r.score}</b></td>
     <td>${r.t2up == null ? '–' : `<span class="tag ${r.t2up ? 'g' : 'r'}">${r.t2up ? '50 > 200' : '50 < 200'}</span>`}</td>
@@ -755,6 +835,7 @@ function drawScan() {
 }
 $('#scRun').onclick = runScan;
 $('#scSearch').oninput = drawScan;
+$('#scSort').value = LS.get('scSort', 'sig'); $('#scSort').onchange = () => { LS.set('scSort', $('#scSort').value); drawScan(); };
 $('#scBtc').onchange = drawScan;
 $('#scFilter').onclick = e => { const b = e.target.closest('[data-f]'); if (!b) return; scFilter = b.dataset.f; $$('#scFilter .chip').forEach(c => c.classList.toggle('on', c === b)); drawScan(); };
 $('#scTable').onclick = e => {
@@ -763,51 +844,85 @@ $('#scTable').onclick = e => {
   const tr = e.target.closest('tr[data-s]'); if (tr) coinDetail(tr.dataset.s);
 };
 const toggleWatch = b => { W = W.includes(b) ? W.filter(x => x !== b) : W.concat(b); saveMeta(); };
+let CURLIST = [], CD = {sym: null, tf: null, tok: 0};
+const getK = async sym => { if (!KCACHE[sym + '1h']) KCACHE[sym + '1h'] = await klines(sym, '1h', 499); if (!KCACHE[sym + '4h']) KCACHE[sym + '4h'] = await klines(sym, '4h', 300); return [KCACHE[sym + '1h'], KCACHE[sym + '4h']]; };
+function navCoin(step) {
+  if (!CURLIST.length) return;
+  const i = CURLIST.indexOf(CD.sym), j = i < 0 ? 0 : Math.max(0, Math.min(CURLIST.length - 1, i + step));
+  if (j === i) { toast(step > 0 ? 'Sudah koin terakhir di daftar' : 'Sudah koin pertama di daftar'); return; }
+  coinDetail(CURLIST[j], CD.tf);
+}
+document.addEventListener('keydown', e => {
+  if (/INPUT|TEXTAREA|SELECT/.test((e.target.tagName || ''))) return;
+  const inCoin = dlg.open && CD.sym && $('#cdChart');
+  const keyN = e.key === 'PageDown' || (inCoin && e.key === 'ArrowRight'), keyP = e.key === 'PageUp' || (inCoin && e.key === 'ArrowLeft');
+  if (!keyN && !keyP) return;
+  if (inCoin) { e.preventDefault(); navCoin(keyN ? 1 : -1); }
+  else if (!dlg.open && cur === 'screener' && CURLIST.length) { e.preventDefault(); coinDetail(CURLIST[0]); }
+});
 async function coinDetail(sym, tf) {
   const sc = LS.get('scan', {rows: [], tf: '1h'}), r0 = sc.rows.find(x => x.s === sym) || {s: sym, b: sym.replace(/USDT$/, '')};
-  tf = tf || sc.tf || '1h';
-  openDlg(r0.b + ' / USDT perpetual', '<div class="empty">Memuat chart…</div>');
+  tf = tf || CD.tf || sc.tf || '1h';
+  const tok = ++CD.tok; CD.sym = sym; CD.tf = tf;
+  const idx = CURLIST.indexOf(sym), navTxt = idx >= 0 ? `${idx + 1} / ${CURLIST.length}` : '';
+  if (!(KCACHE[sym + '1h'] && KCACHE[sym + '4h'])) {
+    if (dlg.open && $('#cdChart')) { $('#dlgTitle').textContent = `${r0.b} · memuat… ${navTxt}`; }
+    else openDlg(r0.b + ' / USDT perpetual', '<div class="empty">Memuat chart…</div>');
+  }
   let k1, k4;
-  try {
-    k1 = KCACHE[sym + '1h'] || await klines(sym, '1h', 500); KCACHE[sym + '1h'] = k1;
-    k4 = KCACHE[sym + '4h'] || await klines(sym, '4h', 300); KCACHE[sym + '4h'] = k4;
-  } catch (e) { $('#dlgBody').innerHTML = apiErr(e); return; }
-  const a = AD.analyze(k1, k4, {tf: tf === '4h' ? '4h' : '1h'}), r = Object.assign({}, r0, slim(r0, a));
-  const kShow = tf === '4h' ? k4 : tf === '2h' ? AD.agg(k1, 2) : k1;
-  const s = SIG[a.sig], side = a.side === 1 ? 'Long' : a.side === -1 ? 'Short' : '–', pl = a.pl, z = a.z;
-  const st = a.st, seq = side === 'Long' ? `High: ${st.highs.map(price).join(' → ')}<br>Low: ${st.lows.map(price).join(' → ')}` : `High: ${st.highs.map(price).join(' → ')}<br>Low: ${st.lows.map(price).join(' → ')}`;
-  const item = (k, v, n) => `<div class="row" style="align-items:flex-start"><span class="mute" style="width:110px">${k}</span><span style="flex:1;text-align:right"><b>${v}</b>${n ? `<br><span class="note">${n}</span>` : ''}</span></div>`;
-  $('#dlgBody').innerHTML = `<div class="chips" style="margin-bottom:8px"><span class="tag ${a.sig === 'entry' ? (a.side === 1 ? 'g' : 'r') : s[1]}">${a.sig === 'skip' ? 'Tidak ada sinyal' : s[0] + ' ' + side}</span><span class="tag">Skor ${a.grade !== '–' ? a.grade + ' · ' : ''}${a.score}</span>${r.v ? `<span class="tag">${big(r.v)}</span><span class="tag ${tier(r.v)[1]}">Risk ${tier(r.v)[0]}</span>` : ''}<span style="flex:1"></span>${[['1h', 'H1'], ['2h', 'H2'], ['4h', 'H4']].map(([t, l]) => `<button class="chip ${t === tf ? 'on' : ''}" data-tf="${t}">${l}</button>`).join('')}</div>
-    <svg id="cdChart" width="100%" height="320" role="img" aria-label="Chart ${esc(r.b)}"></svg>
-    <p class="note">Garis putus pink & biru muda = batas atas & bawah pola kompresi. Kotak = zona ${a.side === -1 ? 'supply' : 'demand'} (dihitung dari struktur ${tf === '4h' ? 'H4' : 'H1'}). Garis: entry abu-abu, SL merah, TP hijau. EMA kuning 21, biru 50, merah 200.</p>
-    <div class="grid g2" style="gap:14px"><div class="list">
-      ${item('Trend', `${esc(st.s)}`, seq)}
-      ${item('Break', st.brk ? esc(st.brk) : 'Belum ada', 'BOS = lanjut tren, CHoCH = tren berubah')}
-      ${item('Zona', z ? `${esc(z.kind === 'Flip' ? 'Flip (SnR)' : z.kind)} ${price(z.bot)}–${price(z.top)}` : 'Tidak ada', z ? `${z.fresh ? 'Fresh' : 'Sudah dites ' + z.tests + '×'} · ${esc(a.zs.txt)}` : '')}
-      ${item('Jarak ke zona', a.zs.dist != null ? (a.zs.dist <= 0 ? 'Di dalam zona' : n2(a.zs.dist, 2) + ' ATR') : '–', `ATR ${n2(a.atrPct, 2)}% per candle`)}
-      ${item('EMA', `H2 ${a.t2.up == null ? '–' : a.t2.up ? '50 > 200' : '50 < 200'}`, `Harga vs EMA21 H1 ${pct(a.t1.d21)} · vs EMA200 H4 ${pct(a.t4.d200)}`)}
-      ${item('Kompresi (pola)', esc(a.cp.pattern), `${a.cp.bars} jam sejak ${a.side === -1 ? 'lembah' : 'puncak'} terakhir · ${a.cp.ok ? '✅ sudah ≥ 18 jam dan menyempit' : a.cp.bars >= 18 ? 'sudah ≥ 18 jam tapi belum rapi/menyempit' : '❌ belum 18 jam'}`)}
-      ${item('Struktur H4', esc(a.st4.s))}
-      ${(u => u ? item('Token unlock', `<span class="dn">⚠️ ${new Date(u.d).toLocaleDateString('id-ID', {day: 'numeric', month: 'short'})}</span>`, `${big(u.usd)}${u.pct != null ? ' · ' + n2(u.pct, 2) + '% dari beredar' : ''}`) : '')(unlockOf(r.b))}
-      <div id="cdWhale"></div>
-    </div><div class="list">
-      <h3>Rencana otomatis</h3>
-      ${pl ? item('Entry', price(pl.entry)) + item('Stop loss', `<span class="dn">${price(pl.sl)}</span>`, `${n2(pl.slPct, 2)}% dari entry`) + item('Take profit', `<span class="up">${price(pl.tp)}</span>`, pl.proj ? 'Proyeksi 3R (belum ada swing di atas)' : 'Swing high/low berikutnya') + item('RR', `<span class="${pl.rr >= 3 ? 'up' : 'dn'}">${n2(pl.rr, 2)}</span>`) : '<p class="note">Belum ada rencana (struktur sideways atau zona belum jelas).</p>'}
-      <h3>Konfirmasi</h3><div>${a.why.length ? a.why.map(w => `<span class="tag g" style="margin:2px">${esc(w)}</span>`).join('') : '<span class="note">Belum ada</span>'}</div>
-      <p class="note">Tunggu konfirmasi sesuai trade plan: pola menyempit di zona, lalu candle engulfing/close tegas. Angka di atas hanya titik awal, cek ulang di chart.</p>
-    </div></div>
-    <div class="chips" style="margin:12px 0 14px"><a class="btn sm" href="https://www.tradingview.com/chart/?symbol=BINANCE:${esc(sym)}.P&interval=${tf === '4h' ? 240 : tf === '2h' ? 120 : 60}" target="_blank" rel="noopener">Buka di TradingView</a><a class="btn sm" href="https://www.binance.com/en/futures/${esc(sym)}" target="_blank" rel="noopener">Buka di Binance</a><button class="btn sm" id="cdWatch">${W.includes(r.b) ? '★ Di watchlist' : '☆ Watchlist'}</button><button class="btn sm" id="cdAlert">Pasang alert</button><button class="btn sm" id="cdLog">Catat di jurnal</button></div>
+  try { [k1, k4] = await getK(sym); } catch (e) { if (tok === CD.tok) { openDlg(r0.b, apiErr(e)); } return; }
+  if (tok !== CD.tok) return;
+  if (!dlg.open) dlg.showModal();
+  $('#dlgTitle').innerHTML = `<span style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button class="btn sm" id="cdPrev" title="Page Up / ←">◀ PgUp</button><b>${esc(r0.b)}</b><span class="note">${navTxt}</span><button class="btn sm" id="cdNext" title="Page Down / →">PgDn ▶</button></span>`;
+  const a = AD.analyze(k1, k4, {tf: tf === '4h' ? '4h' : '1h'}), r = Object.assign({}, r0, slim(r0, a)), fs = a.fs || {checks: []};
+  const kShow = tf === '4h' ? k4 : tf === '2h' ? AD.agg(k1, 2) : k1, same = tf !== '2h';
+  const sideTxt = a.side === 1 ? 'LONG' : a.side === -1 ? 'SHORT' : '–', pl = a.pl, z = a.z, st = a.st;
+  const recCol = a.sig === 'entry' ? (a.side === 1 ? 'g' : 'r') : a.sig === 'siap' ? 'y' : '';
+  const lastT = new Date(kShow[kShow.length - 1].t), nextClose = new Date(Math.ceil((Date.now() + 1) / 3600e3) * 3600e3);
+  const ck = c => c.ok === true ? '<span class="ckic g">✓</span>' : c.ok === 'part' ? '<span class="ckic y">~</span>' : '<span class="ckic r">✕</span>';
+  const done = fs.checks.filter(c => c.ok === true).length;
+  const item = (k, v, n) => `<div class="row" style="align-items:flex-start;padding:6px 0;border-bottom:1px solid var(--line)"><span class="mute" style="width:130px">${k}</span><span style="flex:1;text-align:right"><b>${v}</b>${n ? `<br><span class="note">${n}</span>` : ''}</span></div>`;
+  $('#dlgBody').innerHTML = `
+    <div class="banner ${recCol}" style="margin:0 0 12px;align-items:center">
+      <div style="display:flex;flex-direction:column;gap:2px;min-width:150px"><span class="note" style="text-transform:uppercase;letter-spacing:.06em">Rekomendasi</span><b style="font-size:26px">${esc(a.rec.act)}</b><span class="note">Skor ${a.grade !== '–' ? a.grade + ' · ' : ''}${a.score}/100 · ${done}/${fs.checks.length} syarat</span></div>
+      <span style="flex:1">${esc(a.rec.txt)}</span>
+    </div>
+    <div class="chips" style="margin-bottom:8px">${r.v ? `<span class="tag">Volume ${big(r.v)}</span><span class="tag ${tier(r.v)[1]}">Risk ${tier(r.v)[0]}</span>` : ''}<span class="tag">Data candle terakhir ${pad(lastT.getHours())}:00 WIB</span><span class="tag">Candle H1 berikutnya close ${pad(nextClose.getHours())}:00 WIB</span><span style="flex:1"></span>${[['1h', 'H1'], ['2h', 'H2'], ['4h', 'H4']].map(([t, l]) => `<button class="chip ${t === tf ? 'on' : ''}" data-tf="${t}">${l}</button>`).join('')}</div>
+    <svg id="cdChart" width="100%" height="380" role="img" aria-label="Chart ${esc(r.b)}"></svg>
+    <div class="chips" style="margin:6px 0 12px;font-size:12px"><span><b style="color:#9b6bff">━</b> trendline</span><span><b style="color:var(--ink)">━</b> garis pola (kompresi)</span><span><b style="color:#16d0e8">▬</b> zona SnR flip</span><span><b style="color:#22e39a">▬</b> target</span><span><b style="color:#ff5c72">▬</b> stop loss</span><span class="note">EMA 21 kuning · 50 biru · 200 merah</span></div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:14px">
+      <div class="card" style="--bar:var(--g2)"><h2>Checklist pola WIN (${done}/${fs.checks.length})</h2>
+        <p class="note">Dibandingkan dengan pola trade WIN kamu: tren + trendline → impuls → flag/wedge 18–36 jam → titik temu zona SnR + trendline → break.</p>
+        <div class="list">${fs.checks.map(c => `<div class="row" style="align-items:flex-start;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)">${ck(c)}<span style="flex:1"><b>${esc(c.label)}</b><br><span class="note">${esc(c.detail)}</span></span><span class="note">${c.pts}/${c.max}</span></div>`).join('') || '<div class="note">Struktur sideways: tidak ada pola yang dicek.</div>'}
+        ${(a.pen || []).map(t => `<div class="row" style="gap:10px;padding:6px 0"><span class="ckic r">−</span><span class="note">${esc(t)}</span></div>`).join('')}</div></div>
+      <div class="card" style="--bar:var(--g1)"><h2>Rencana ${sideTxt}</h2>
+        ${pl ? item('Entry', price(pl.entry), pl.waitBreak ? `Tunggu candle H1 close ${a.side === 1 ? 'di atas' : 'di bawah'} garis pola, lalu entry` : 'Garis pola sudah ditembus') + item('Stop loss', `<span class="dn">${price(pl.sl)}</span>`, `${n2(pl.slPct, 2)}% dari entry · di ${a.side === 1 ? 'bawah' : 'atas'} zona/trendline`) + item('Take profit', `<span class="up">${price(pl.tp)}</span>`, pl.proj ? 'Proyeksi 3R' : `${a.side === 1 ? 'High' : 'Low'} sebelumnya / tinggi tiang flag`) + item('RR', `<span class="${pl.rr >= 3 ? 'up' : 'dn'}" style="font-size:20px">${n2(pl.rr, 2)}</span>`, 'Minimal 3 sesuai trade plan') : '<p class="note">Belum ada rencana.</p>'}
+        <h3 style="margin-top:12px">Konteks</h3>
+        ${item('Struktur ' + (tf === '4h' ? 'H4' : 'H1'), esc(st.s) + (st.brk ? ' · ' + esc(st.brk) : ''), `High: ${st.highs.map(price).join(' → ')}<br>Low: ${st.lows.map(price).join(' → ')}`)}
+        ${item('Struktur H4', esc(a.st4.s))}
+        ${item('EMA 50/200 H2', a.t2.up == null ? '–' : a.t2.up ? '50 > 200 (naik)' : '50 < 200 (turun)', `Harga vs EMA21 H1 ${pct(a.t1.d21)} · vs EMA200 H4 ${pct(a.t4.d200)}`)}
+        ${item('Zona', z ? `${price(z.bot)}–${price(z.top)}` : '–', z ? `${z.fresh ? 'Fresh' : 'Dites ' + z.tests + '×'} · ${esc(a.zs.txt)}` : '')}
+        ${(u => u ? item('Token unlock', `<span class="dn">⚠️ ${new Date(u.d).toLocaleDateString('id-ID', {day: 'numeric', month: 'short'})}</span>`, `${big(u.usd)}${u.pct != null ? ' · ' + n2(u.pct, 2) + '% dari beredar' : ''}`) : '')(unlockOf(r.b))}
+        <div id="cdWhale"></div>
+      </div>
+    </div>
+    <div class="chips" style="margin:14px 0"><a class="btn sm" href="https://www.tradingview.com/chart/?symbol=BINANCE:${esc(sym)}.P&interval=${tf === '4h' ? 240 : tf === '2h' ? 120 : 60}" target="_blank" rel="noopener">Buka di TradingView</a><a class="btn sm" href="https://www.binance.com/en/futures/${esc(sym)}" target="_blank" rel="noopener">Buka di Binance</a><button class="btn sm" id="cdWatch">${W.includes(r.b) ? '★ Di watchlist' : '☆ Watchlist'}</button><button class="btn sm" id="cdAlert">Pasang alert</button><button class="btn sm" id="cdLog">Catat di jurnal</button></div>
+    <p class="note">Hasil baca otomatis dari candle Binance, bisa meleset. Selalu cocokkan dengan chart TradingView sebelum entry. Keputusan tetap di kamu.</p>
     <h3>Kalkulator posisi</h3><div class="form" id="cdCalc" style="margin-top:8px"></div><div id="cdOut" class="list" style="margin-top:10px"></div>`;
-  const lines = pl ? [{p: pl.entry, col: 'var(--mute)', label: 'E'}, {p: pl.sl, col: 'var(--dn)', label: 'SL'}, {p: pl.tp, col: 'var(--up)', label: 'TP'}] : [];
-  const zi = z && tf !== '2h' ? z.i : null;
-  const cl = a.cp && a.cp.lines && tf !== '2h' ? a.cp.lines : null;
-  drawCandles($('#cdChart'), kShow, {show: 120, emas: [21, 50, 200], lines, segs: cl ? [{i0: cl.i0, i1: cl.i1, p0: cl.h0, p1: cl.h1, col: '#ff4fb3'}, {i0: cl.i0, i1: cl.i1, p0: cl.l0, p1: cl.l1, col: '#16d0e8'}] : [], zone: z && {top: z.top, bot: z.bot, side: a.side, i: zi != null ? zi : kShow.length - 40}});
+  const segs = [];
+  if (same && fs.tl) segs.push({i0: fs.tl.i1, i1: fs.tl.i2, p0: fs.tl.p1, p1: fs.tl.p2, col: '#9b6bff', w: 2.2, label: 'trendline'});
+  if (same && fs.lines) { segs.push({i0: fs.lines.i0, i1: fs.lines.i1, p0: fs.lines.h0, p1: fs.lines.h1, col: 'var(--ink)', w: 2}); segs.push({i0: fs.lines.i0, i1: fs.lines.i1, p0: fs.lines.l0, p1: fs.lines.l1, col: 'var(--ink)', w: 2}); }
+  const mark = same && fs.P != null ? [{i: fs.P, p: a.side === 1 ? kShow[fs.P].h : kShow[fs.P].l, t: a.side === 1 ? 'puncak' : 'lembah', below: a.side !== 1, col: 'var(--warn)'}] : [];
+  drawCandles($('#cdChart'), kShow, {show: 110, future: 14, emas: [21, 50, 200], segs, mark, rr: pl && {entry: pl.entry, sl: pl.sl, tp: pl.tp, rr: pl.rr}, lines: pl ? [{p: pl.entry, col: 'var(--mute)', label: 'E'}] : [], zone: z && same && {top: z.top, bot: z.bot, side: a.side, i: z.i != null ? z.i : kShow.length - 40}});
   calcForm('#cdCalc', '#cdOut', pl ? pl.entry : kShow[kShow.length - 1].c, r, pl);
+  $('#cdPrev').onclick = () => navCoin(-1); $('#cdNext').onclick = () => navCoin(1);
+  $('#dlgBody').scrollTop = 0; dlg.scrollTop = 0;
+  if (idx >= 0) [1, 2, -1].forEach(d => { const n = CURLIST[idx + d]; if (n && !KCACHE[n + '4h']) getK(n).catch(() => {}); });
   $$('#dlgBody [data-tf]').forEach(b => b.onclick = () => coinDetail(sym, b.dataset.tf));
   $('#cdWatch').onclick = () => { toggleWatch(r.b); $('#cdWatch').textContent = W.includes(r.b) ? '★ Di watchlist' : '☆ Watchlist'; drawScan(); };
   $('#cdAlert').onclick = () => alertForm(r.b, sym, a.t1.c, pl);
-  topTrader(sym).then(tt => { const el = $('#cdWhale'); if (el && tt) el.innerHTML = item('Top trader', `${n2(tt.now, 2)} <span class="note">(${n2(tt.lp, 0)}% long)</span>`, `24 jam ${pct(tt.ch, 1)}. ${tt.txt}`); }).catch(() => {});
-  $('#cdLog').onclick = () => { const g = n => parseFloat(($('#cdCalc [name=' + n + ']') || {}).value) || null; const e = g('e'), sl = g('sl'); tradeForm({pair: r.b, side: e && sl && sl > e ? 'short' : 'long', rr: calcState.rr ? +calcState.rr.toFixed(2) : null, risk: calcState.risk ? +calcState.risk.toFixed(2) : null, status: 'open', tf: 'H1', setup: 'h1', pola: a.cp && a.cp.valid ? a.cp.pattern : '', grade: a.grade === 'A+' ? 'A+' : a.grade === 'B' || a.grade === 'A' ? 'B' : '', note: `Screener: ${a.st.s}, ${a.zs.txt}, skor ${a.score}. Entry ${e ? price(e) : '-'} SL ${sl ? price(sl) : '-'} TP ${g('tp') ? price(g('tp')) : '-'}`}); };
+  topTrader(sym).then(tt => { const el = $('#cdWhale'); if (el && tt) el.innerHTML = item('Top trader Binance', `${n2(tt.now, 2)} <span class="note">(${n2(tt.lp, 0)}% long)</span>`, `24 jam ${pct(tt.ch, 1)}. ${tt.txt}`); }).catch(() => {});
+  $('#cdLog').onclick = () => { const g = n => parseFloat(($('#cdCalc [name=' + n + ']') || {}).value) || null; const e = g('e'), sl = g('sl'); tradeForm({pair: r.b, side: e && sl && sl > e ? 'short' : 'long', rr: calcState.rr ? +calcState.rr.toFixed(2) : null, risk: calcState.risk ? +calcState.risk.toFixed(2) : null, status: 'open', tf: 'H1', setup: a.side === -1 ? 'short' : 'h1', pola: fs.valid ? fs.pattern : '', grade: a.grade === 'A+' ? 'A+' : a.grade === 'B' || a.grade === 'A' ? 'B' : '', note: `Screener: ${fs.pattern || ''} ${fs.flagBars || 0} jam, ${done}/${fs.checks.length} syarat, skor ${a.score}. Entry ${e ? price(e) : '-'} SL ${sl ? price(sl) : '-'} TP ${g('tp') ? price(g('tp')) : '-'}`}); };
 }
 let calcState = {};
 function calcForm(box, out, last, r, pl) {
@@ -1124,11 +1239,12 @@ $('#rChecklist').addEventListener('input', e => { if (e.target.id !== 'rNote') r
    ========================================================= */
 function renderSettings() {
   $('#sCap').value = S.cap; $('#sRisk').value = S.risk; $('#sFee').value = S.fee; $('#sTarget').value = S.target; $('#sStart').value = S.start; $('#sIdr').value = S.idr;
-  $('#sUrl').value = S.url; $('#sKey').value = S.key;
+  $('#sUrl').value = S.url; $('#sKey').value = S.key; $('#sAutoM').value = String(S.autoM ?? 5); $('#sAutoS').value = String(S.autoS ?? 1);
   $('#themeChips').innerHTML = [['', 'Ikuti perangkat'], ['light', 'Terang'], ['dark', 'Gelap']].map(([k, l]) => `<button class="chip ${S.theme === k ? 'on' : ''}" data-t="${k}">${l}</button>`).join('');
   $('#sMsg').textContent = S.url ? (Q.length ? Q.length + ' perubahan menunggu dikirim.' : 'Tersambung.') : 'Belum tersambung: data hanya tersimpan di perangkat ini.';
 }
 $('#sSave').onclick = () => { S.cap = +$('#sCap').value || S.cap; S.risk = +$('#sRisk').value || S.risk; S.fee = +$('#sFee').value; S.target = +$('#sTarget').value; S.start = +$('#sStart').value || S.start; S.idr = +$('#sIdr').value || S.idr; saveMeta(); toast('Pengaturan disimpan'); };
+$('#sAutoSave').onclick = () => { S.autoM = +$('#sAutoM').value; S.autoS = +$('#sAutoS').value; LS.set('nextScan', nextScanAt() || 0); saveMeta(); toast('Update otomatis disimpan'); updLines(); };
 $('#themeChips').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; S.theme = b.dataset.t; applyTheme(); saveMeta(); renderSettings(); };
 $('#sConnect').onclick = async () => {
   S.url = $('#sUrl').value.trim(); S.key = $('#sKey').value.trim(); saveLocal();
@@ -1169,7 +1285,8 @@ $('#cImport').onchange = async e => {
 /* ---------- start ---------- */
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 route();
-loadBTC().catch(() => {}); loadFNG(); loadDom();
+loadBTC().then(() => { LS.set('lastM', Date.now()); updTick(); }).catch(() => {}); loadFNG(); loadDom();
+setInterval(autoTick, 20000); setInterval(updLines, 30000);
 if (S.url) pull(true).then(flush); else setSync('Lokal');
 addEventListener('online', flush);
 setInterval(checkAlerts, 60000); setTimeout(checkAlerts, 5000);

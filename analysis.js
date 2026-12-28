@@ -207,6 +207,85 @@
   };
   // Analisa lengkap satu koin untuk screener.
   // k1 = candle 1 jam (≥ 400), k4 = candle 4 jam (opsional, untuk EMA 200 H4).
+  // ===== Setup pola seperti trade WIN Arya (CATI, SPK, FUSDT, FLOW, BTCDOM, CHIP) =====
+  // Long: tren H1 naik dengan trendline naik → impuls kuat menembus resistance → pullback berbentuk flag/wedge
+  // 18–36 jam turun ke titik temu zona SnR flip + trendline → entry saat garis atas pola ditembus. Short = cerminan.
+  const NAMES_S = {'Bull flag': 'Bear flag', 'Falling wedge': 'Rising wedge', 'Ascending triangle': 'Descending triangle', 'Descending triangle': 'Ascending triangle', 'Symmetrical triangle': 'Symmetrical triangle', 'Rectangle (range)': 'Rectangle (range)'};
+  const flagSetup = (k, side, a, z, st) => {
+    const sg = side === 1 ? 1 : -1;
+    const m = sg === 1 ? k : k.map(x => ({t: x.t, o: -x.o, h: -x.l, l: -x.h, c: -x.c}));
+    const zm = z ? (sg === 1 ? {top: z.top, bot: z.bot} : {top: -z.bot, bot: -z.top}) : null;
+    const L = m.length - 1, C = L - 1, back = 40;
+    const res = {side, ok: false, valid: false, checks: [], score: 0};
+    if (m.length < 120 || !a) return res;
+    let P = Math.max(0, L - back);
+    for (let i = P; i <= L; i++) if (m[i].h >= m[P].h) P = i;
+    let S = Math.max(0, P - 30);
+    for (let i = S; i <= P; i++) if (m[i].l <= m[S].l) S = i;
+    const pole = m[P].h - m[S].l, impAtr = pole / a, flagBars = L - P;
+    let minIdx = P; for (let i = P; i <= L; i++) if (m[i].l < m[minIdx].l) minIdx = i;
+    const minLow = m[minIdx].l, retr = pole > 0 ? (m[P].h - minLow) / pole : 1;
+    let prevHigh = -Infinity; for (let i = Math.max(0, S - 80); i < S; i++) prevHigh = Math.max(prevHigh, m[i].h);
+    const bos = m[P].h > prevHigh;
+    // garis pola (regresi high & low sejak puncak)
+    let pattern = 'Belum ada pola', fh = null, fl = null, upAt = () => m[L].h;
+    const w = m.slice(P);
+    if (w.length >= 5) {
+      const fit = ys => { const n = ys.length, xm = (n - 1) / 2, ym = ys.reduce((p, q) => p + q, 0) / n; let nu = 0, de = 0; ys.forEach((y, i) => { nu += (i - xm) * (y - ym); de += (i - xm) ** 2; }); const sl = nu / de; return {sl, b: ym - sl * xm}; };
+      fh = fit(w.map(x => x.h)); fl = fit(w.map(x => x.l));
+      const sH = fh.sl / a, sL = fl.sl / a, f = 0.025, fH = Math.abs(sH) < f, fL = Math.abs(sL) < f;
+      if (fH && fL) pattern = 'Rectangle (range)';
+      else if (sH < 0 && sL < 0) pattern = sH < sL - f ? 'Falling wedge' : 'Bull flag';
+      else if (fH && sL > 0) pattern = 'Ascending triangle';
+      else if (sH < 0 && sL > 0) pattern = 'Symmetrical triangle';
+      else if (sH < 0 && fL) pattern = 'Descending triangle';
+      else pattern = sg === 1 ? 'Naik lanjut (belum pullback)' : 'Turun lanjut (belum pullback)';
+      upAt = i => fh.b + fh.sl * (i - P);
+    } else pattern = flagBars <= 1 ? (sg === 1 ? 'Masih impuls naik' : 'Masih impuls turun') : 'Baru mulai';
+    const goodNames = ['Bull flag', 'Falling wedge', 'Symmetrical triangle', 'Ascending triangle', 'Rectangle (range)'];
+    const valid = goodNames.includes(pattern) && impAtr >= 3 && retr <= 0.7;
+    const dur = flagBars >= 18 && flagBars <= 36 ? 'ok' : flagBars >= 10 && flagBars < 18 ? 'hampir' : flagBars > 36 ? 'lama' : 'baru';
+    // trendline: dua swing low naik terakhir (jarak ≥ 8 candle)
+    const lows = swings(m, 3, 3).filter(p => p.type === 'L' && p.i <= L - 2);
+    let tl = null;
+    for (let x = lows.length - 1; x > 0 && !tl; x--) for (let y = x - 1; y >= 0; y--) { if (lows[x].i - lows[y].i >= 8 && lows[y].p < lows[x].p) { tl = {i1: lows[y].i, p1: lows[y].p, i2: lows[x].i, p2: lows[x].p}; break; } if (lows[y].p >= lows[x].p) break; }
+    const tlAt = i => tl ? tl.p1 + (tl.p2 - tl.p1) / (tl.i2 - tl.i1) * (i - tl.i1) : null;
+    const tlDist = tl ? (minLow - tlAt(minIdx)) / a : null;
+    const tlOk = !!tl && tlDist >= -0.8 && tlDist <= 1.2 && m[C].c >= tlAt(C) - 0.3 * a;
+    const zoneOk = !!zm && minLow <= zm.top + 0.8 * a && minLow >= zm.bot - 0.8 * a;
+    const breakout = fh ? m[C].c > upAt(C) + 0.05 * a : false;
+    // rencana
+    const entry = breakout ? m[C].c : Math.max(upAt(L + 1), m[L].c);
+    const slBase = Math.min(minLow, zoneOk ? zm.bot : Infinity, tlOk ? tlAt(L) : Infinity);
+    const sl = slBase - 0.25 * a, risk = entry - sl;
+    const highs = swings(m, 3, 3).filter(p => p.type === 'H' && p.p > entry).map(p => p.p).sort((x, y) => x - y);
+    const cands = [m[P].h, ...highs, entry + pole].filter(v => v > entry).sort((x, y) => x - y);
+    let tp = cands.find(v => (v - entry) / risk >= 3), proj = false;
+    if (tp == null) { tp = entry + 3 * risk; proj = true; }
+    const rr = risk > 0 ? (tp - entry) / risk : 0;
+    const un = v => v == null ? null : v * sg;
+    const realName = sg === 1 ? pattern : (NAMES_S[pattern] || pattern);
+    const isL = sg === 1;
+    const chk = (key, label, ok, detail, pts, part = 0) => ({key, label, ok, detail, pts: ok === true ? pts : ok === 'part' ? part : 0, max: pts});
+    const stOk = st && st.dir === side ? (st.strong ? true : 'part') : false;
+    res.checks = [
+      chk('st', isL ? 'Struktur H1: 2 HH + 2 HL' : 'Struktur H1: 2 LH + 2 LL', stOk, st ? st.s : '–', 15, 8),
+      chk('imp', isL ? 'Impuls kuat menembus resistance' : 'Impuls kuat menembus support', impAtr >= 3 && bos ? true : impAtr >= 3 ? 'part' : false, `${impAtr.toFixed(1)}× ATR dalam ${P - S} jam${bos ? ', tembus high/low sebelumnya' : ', belum tembus level penting'}`, 10, 5),
+      chk('pat', 'Bentuk pola kompresi', valid ? true : false, `${realName}${valid ? '' : retr > 0.7 ? ' · pullback terlalu dalam' : ''}`, 15),
+      chk('dur', 'Durasi kompresi 18–36 jam', dur === 'ok' ? true : dur === 'hampir' ? 'part' : false, `${flagBars} jam sejak ${isL ? 'puncak' : 'lembah'} impuls${dur === 'lama' ? ' (terlalu lama)' : dur === 'baru' ? ' (baru mulai)' : ''}`, 15, 7),
+      chk('ret', 'Pullback tidak terlalu dalam (≤ 61,8%)', retr <= 0.618 ? true : retr <= 0.7 ? 'part' : false, `turun ${(retr * 100).toFixed(0)}% dari tinggi impuls`, 5, 2),
+      chk('zone', isL ? 'Menyentuh zona SnR flip (demand)' : 'Menyentuh zona SnR flip (supply)', zoneOk, zm ? `zona ${un(sg === 1 ? zm.bot : -zm.top).toPrecision(5)}–${un(sg === 1 ? zm.top : -zm.bot).toPrecision(5)}` : 'tidak ada zona', 15),
+      chk('tl', isL ? 'Menyentuh trendline naik' : 'Menyentuh trendline turun', tlOk, tl ? `jarak ${tlDist.toFixed(2)} ATR dari trendline` : 'trendline belum terbentuk', 10),
+      chk('brk', 'Trigger: tembus garis pola (candle close)', breakout, breakout ? 'sudah break, cari retest/entry' : `tunggu close ${isL ? 'di atas' : 'di bawah'} ${un(upAt(L + 1)).toPrecision(5)}`, 5),
+      chk('rr', 'RR ≥ 3', rr >= 3, `RR ${rr.toFixed(2)}${proj ? ' (target proyeksi)' : ''}`, 10)
+    ];
+    res.score = res.checks.reduce((p, c) => p + c.pts, 0);
+    Object.assign(res, {valid, ok: valid && dur === 'ok', pattern: realName, flagBars, dur, impAtr, retr, bos, breakout, zoneOk, tlOk, P, S,
+      lines: fh ? {i0: P, i1: L, h0: un(fh.b), h1: un(fh.b + fh.sl * (L - P)), l0: un(fl.b), l1: un(fl.b + fl.sl * (L - P))} : null,
+      tl: tl ? {i1: tl.i1, p1: un(tl.p1), i2: L + 6, p2: un(tlAt(L + 6))} : null,
+      plan: {entry: un(entry), sl: un(sl), tp: un(tp), rr, proj, slPct: risk / Math.abs(entry) * 100, waitBreak: !breakout}});
+    return res;
+  };
   const analyze = (k1, k4, opt = {}) => {
     const stTF = opt.tf === '4h' ? 4 : 1;
     const kS = stTF === 4 ? (k4 || agg(k1, 4)) : k1;
@@ -218,35 +297,33 @@
     const z = side ? zoneFor(kS, st.piv, a, side) : null;
     const zs = side ? zoneStatus(kS, z, a, side) : {txt: 'Sideways', code: 'none'};
     const pb = side ? pullback(kS, side) : {ok: false};
-    const pl = side ? plan(kS, st, z, a, side) : null;
-    const cp = side ? compression(kS, side, a) : {bars: 0, pattern: '–', ok: false};
-    // skor 0-100
-    let sc = 0; const why = [];
-    const add = (v, t) => { sc += v; if (v > 0) why.push(t); };
+    const fs = side ? flagSetup(kS, side, a, z, st) : {checks: [], score: 0, valid: false, ok: false, pattern: '–', flagBars: 0};
+    const pl = side ? (fs.valid ? fs.plan : plan(kS, st, z, a, side)) : null;
+    const cp = {bars: fs.flagBars || 0, pattern: fs.pattern || '–', ok: !!fs.ok, valid: !!fs.valid, lines: fs.lines};
+    let sc = fs.score || 0; const why = (fs.checks || []).filter(c => c.pts > 0).map(c => c.label);
+    const pen = [];
     if (side) {
-      add(st.dir === side ? (st.strong ? 20 : 12) : 0, st.strong ? (side === 1 ? '2 HH + 2 HL' : '2 LH + 2 LL') : 'Struktur searah');
-      add(t2.up === (side === 1) ? 10 : 0, side === 1 ? 'EMA50 > EMA200 (H2)' : 'EMA50 < EMA200 (H2)');
-      add(stH4.dir === side ? 5 : 0, 'Struktur H4 searah');
-      add(t4.e200 != null && (side === 1 ? t4.c > t4.e200 : t4.c < t4.e200) ? 5 : 0, 'Di sisi benar EMA200 H4');
-      add({rej: 20, in: 15, near: 10, toward: 4}[zs.code] || 0, zs.txt);
-      add(z && z.fresh && ['rej', 'in', 'near'].includes(zs.code) ? 5 : 0, 'Zona fresh');
-      add(cp.ok ? 25 : (cp.valid && cp.bars >= 12) ? 12 : pb.ok ? 6 : 0, cp.ok ? `Kompresi ${cp.pattern} ${cp.bars} jam` : 'Pullback menyempit');
-      add(pl && pl.rr >= 3 ? 10 : 0, 'RR ≥ 3');
-      if (zs.code === 'broken') sc = Math.min(sc, 40);
-      if (Math.abs(t1.d21 || 0) > 8) sc -= 10;
+      if (t2.up != null && t2.up !== (side === 1)) { sc -= 10; pen.push('EMA50/200 H2 berlawanan (−10)'); }
+      if (stH4.dir === -side) { sc -= 5; pen.push('Struktur H4 berlawanan (−5)'); }
+      if (Math.abs(t1.d21 || 0) > 8) { sc -= 10; pen.push('Harga terlalu jauh dari EMA21 (−10)'); }
+      if (zs.code === 'broken') { sc = Math.min(sc, 40); pen.push('Zona sudah jebol (maks 40)'); }
     }
-    sc = Math.max(0, Math.min(100, sc));
+    sc = Math.max(0, Math.min(100, Math.round(sc)));
     const grade = sc >= 90 ? 'A+' : sc >= 80 ? 'A' : sc >= 70 ? 'B' : sc >= 55 ? 'C' : '–';
     let sig = 'skip';
     if (side && st.dir === side) {
-      // fokus pola: Entry wajib kompresi rapi ≥ 18 jam (flag/wedge/triangle/range) di zona
-      if (sc >= 80 && cp.ok && (zs.code === 'rej' || zs.code === 'in') && pl && pl.rr >= 3) sig = 'entry';
-      else if (sc >= 60 && cp.valid && cp.bars >= 12 && ['rej', 'in', 'near', 'toward'].includes(zs.code)) sig = 'siap';
+      if (sc >= 80 && fs.ok && (fs.zoneOk || fs.tlOk) && pl && pl.rr >= 3 && fs.breakout) sig = 'entry';
+      else if (sc >= 65 && fs.valid && fs.flagBars >= 10 && (fs.zoneOk || fs.tlOk)) sig = 'siap';
       else if (sc >= 50) sig = 'pantau';
     }
+    const S = side === 1 ? 'LONG' : 'SHORT';
+    const rec = sig === 'entry' ? {act: S, txt: `${S}: pola ${fs.pattern} ${fs.flagBars} jam sudah break di ${fs.zoneOk ? 'zona SnR' : ''}${fs.zoneOk && fs.tlOk ? ' + ' : ''}${fs.tlOk ? 'trendline' : ''}. Cek retest lalu entry sesuai rencana.`}
+      : sig === 'siap' ? {act: 'SIAP ' + S, txt: `Siapkan ${S}: pola ${fs.pattern} ${fs.flagBars} jam di area konfluensi. Pasang alert di garis pola, entry setelah candle H1 close menembus.`}
+      : sig === 'pantau' ? {act: 'PANTAU', txt: `Tren ${side === 1 ? 'naik' : 'turun'}, tapi pola belum lengkap. Masukkan watchlist, belum entry.`}
+      : {act: 'TUNGGU', txt: side ? 'Belum ada setup sesuai pola WIN. Lewati.' : 'Struktur sideways, lewati.'};
     return {side, st: {s: st.s, dir: st.dir, strong: st.strong, brk: st.brk, highs: st.highs, lows: st.lows, since: st.since},
-      st4: {s: stH4.s, dir: stH4.dir}, t1, t2, t4, atr: a, atrPct: a / t1.c * 100, z, zs, pb: {ok: pb.ok, bars: pb.bars}, cp, pl, score: sc, grade, sig, why};
+      st4: {s: stH4.s, dir: stH4.dir}, t1, t2, t4, atr: a, atrPct: a / t1.c * 100, z, zs, pb: {ok: pb.ok, bars: pb.bars}, fs, cp, pl, score: sc, grade, sig, why, pen, rec};
   };
-  root.AD = {ema, atr, agg, swings, structure, zoneFor, zoneStatus, pullback, compression, plan, pearson, rets, trendEMA, analyze};
+  root.AD = {ema, atr, agg, swings, structure, zoneFor, zoneStatus, pullback, compression, flagSetup, plan, pearson, rets, trendEMA, analyze};
   if (typeof module !== 'undefined') module.exports = root.AD;
 })(typeof window !== 'undefined' ? window : globalThis);
