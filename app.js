@@ -776,7 +776,7 @@ async function runScan() {
       return r;
     }, (d, t) => $('#scProg').textContent = `Membaca chart ${d} dari ${t} koin…`);
     for (let i = 0; i < rows.length; i++) if (rows[i] && rows[i].err) { $('#scProg').textContent = `Mencoba ulang ${list[i].b}…`; await new Promise(r => setTimeout(r, 800)); try { const k1 = await klines(list[i].s, '1h', 499), k4 = await klines(list[i].s, '4h', 300); KCACHE[list[i].s + '1h'] = k1; KCACHE[list[i].s + '4h'] = k4; const a = AD.analyze(k1, k4, {tf}); const r = slim(list[i], a); r.ch1 = (k1[k1.length - 1].c / k1[k1.length - 2].c - 1) * 100; rows[i] = r; } catch (e) {} }
-    const good = rows.filter(r => !r.err), failed = rows.filter(r => r.err).map(r => r.b);
+    const good = rows.filter(r => !r.err), failed = rows.filter(r => r.err).map(r => r.b), whyFail = rows.filter(r => r.err).slice(0, 3).map(r => r.b + ': ' + r.err).join(' | ');
     const chs = good.map(r => r.ch).sort((a, b) => a - b);
     const br = {n: good.length, h1: good.filter(r => r.d21 > 0).length / (good.length || 1) * 100, h4: good.filter(r => r.d21h4 > 0).length / (good.length || 1) * 100,
       up: good.filter(r => r.st4 && r.st4.dir === 1).length, dn: good.filter(r => r.st4 && r.st4.dir === -1).length, green: good.filter(r => r.ch > 0).length / (good.length || 1) * 100, med: chs[Math.floor(chs.length / 2)] || 0};
@@ -784,7 +784,7 @@ async function runScan() {
     const hist = LS.get('breadth', []); hist.push({t: Date.now(), h4: +br.h4.toFixed(1), h1: +br.h1.toFixed(1)}); LS.set('breadth', hist.slice(-120));
     LS.set('scan', {t: Date.now(), min, tf, rows: good, failed, br}); if (+S.autoS) LS.set('nextScan', nextScanAt());
     const ns = good.filter(r => r.sig === 'entry').length, nsp = good.filter(r => r.sig === 'siap').length;
-    $('#scProg').textContent = `Selesai: ${good.length} koin dibaca${failed.length ? ', gagal: ' + failed.join(', ') : ', tidak ada yang gagal'}. ${ns} Entry, ${nsp} Siap-siap.`;
+    $('#scProg').textContent = `Selesai: ${good.length} koin dibaca${failed.length ? ', gagal: ' + failed.join(', ') + ' (alasan: ' + whyFail + ')' : ', tidak ada yang gagal'}. ${ns} Entry, ${nsp} Siap-siap.`;
   } catch (e) { $('#scProg').innerHTML = /membatasi/.test(e.message) ? `<div class="banner y" style="margin:0">${esc(e.message)}. Hasil scan terakhir tetap ditampilkan di bawah.</div>` : apiErr(e); }
   scanning = false; btn.disabled = false; btn.textContent = 'Scan sekarang';
   updLines(); updTick();
