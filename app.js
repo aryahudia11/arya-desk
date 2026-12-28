@@ -9,14 +9,15 @@ const LS = {
   get(k, d) { try { const v = localStorage.getItem('ad_' + k); return v ? JSON.parse(v) : d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem('ad_' + k, JSON.stringify(v)); } catch {} }
 };
-const API = 'https://fapi.binance.com';
+let API = 'https://fapi.binance.com';
 const MON = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
 const DAYS = ['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];
 const CK = ['Pola rapi (flag/wedge/triangle) di H4','H4 sudah close, entry setelah close','Breakout valid di H4 (engulfing)','EMA 50 di atas EMA 200 (H2)','SL di bawah swing/ekor terakhir','Entry di body kotak / zona SnR','RR minimal 3 (dihitung dengan angka)','BTC searah dengan posisi','Bukan H-1 / hari H berita besar','SL lewat Position TP/SL, sisa order dibatalkan'];
 
 /* ---------- state ---------- */
-const DEF = {cap: 793, risk: 1, fee: 0.35, target: 3, start: 793, idr: 18000, url: '', key: '', theme: '', autoM: 5, autoS: 1};
+const DEF = {cap: 793, risk: 1, fee: 0.35, target: 3, start: 793, idr: 18000, url: '', key: '', theme: '', autoM: 5, autoS: 1, relay: ''};
 let S = Object.assign({}, DEF, LS.get('settings', {}));
+if (S.relay && /^https:\/\//.test(S.relay)) API = S.relay.replace(/\/+$/, '');
 let T = LS.get('trades', null);
 if (!Array.isArray(T)) { T = (window.SEED_TRADES || []).slice(); LS.set('trades', T); }
 let W = LS.get('watch', []);
@@ -1239,11 +1240,17 @@ $('#rChecklist').addEventListener('input', e => { if (e.target.id !== 'rNote') r
    ========================================================= */
 function renderSettings() {
   $('#sCap').value = S.cap; $('#sRisk').value = S.risk; $('#sFee').value = S.fee; $('#sTarget').value = S.target; $('#sStart').value = S.start; $('#sIdr').value = S.idr;
-  $('#sUrl').value = S.url; $('#sKey').value = S.key; $('#sAutoM').value = String(S.autoM ?? 5); $('#sAutoS').value = String(S.autoS ?? 1);
+  $('#sUrl').value = S.url; $('#sKey').value = S.key; $('#sAutoM').value = String(S.autoM ?? 5); $('#sRelay').value = S.relay || ''; $('#sRelayMsg').textContent = S.relay ? 'Relay aktif: data futures lewat ' + S.relay : (SPOTMODE ? 'Binance Futures diblokir di jaringan ini. Pasang relay supaya data futures muncul.' : 'Tidak memakai relay.'); $('#sAutoS').value = String(S.autoS ?? 1);
   $('#themeChips').innerHTML = [['', 'Ikuti perangkat'], ['light', 'Terang'], ['dark', 'Gelap']].map(([k, l]) => `<button class="chip ${S.theme === k ? 'on' : ''}" data-t="${k}">${l}</button>`).join('');
   $('#sMsg').textContent = S.url ? (Q.length ? Q.length + ' perubahan menunggu dikirim.' : 'Tersambung.') : 'Belum tersambung: data hanya tersimpan di perangkat ini.';
 }
 $('#sSave').onclick = () => { S.cap = +$('#sCap').value || S.cap; S.risk = +$('#sRisk').value || S.risk; S.fee = +$('#sFee').value; S.target = +$('#sTarget').value; S.start = +$('#sStart').value || S.start; S.idr = +$('#sIdr').value || S.idr; saveMeta(); toast('Pengaturan disimpan'); };
+$('#sRelaySave').onclick = async () => {
+  const v = $('#sRelay').value.trim().replace(/\/+$/, '');
+  if (v && !/^https:\/\/[^/]+$/.test(v)) { $('#sRelayMsg').textContent = 'Alamat harus seperti https://nama.akunmu.workers.dev (tanpa garis miring di belakang).'; return; }
+  if (v) { $('#sRelayMsg').textContent = 'Mengetes relay…'; try { const r = await fetch(v + '/fapi/v1/time', {cache: 'no-store'}); const j = await r.json(); if (!j.serverTime) throw new Error(JSON.stringify(j).slice(0, 80)); } catch (e) { $('#sRelayMsg').textContent = 'Relay belum bisa dipakai: ' + e.message; return; } }
+  S.relay = v; saveMeta(); $('#sRelayMsg').textContent = v ? 'Relay berhasil. Aplikasi dimuat ulang…' : 'Relay dimatikan. Aplikasi dimuat ulang…'; setTimeout(() => location.reload(), 800);
+};
 $('#sAutoSave').onclick = () => { S.autoM = +$('#sAutoM').value; S.autoS = +$('#sAutoS').value; LS.set('nextScan', nextScanAt() || 0); saveMeta(); toast('Update otomatis disimpan'); updLines(); };
 $('#themeChips').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; S.theme = b.dataset.t; applyTheme(); saveMeta(); renderSettings(); };
 $('#sConnect').onclick = async () => {

@@ -1,0 +1,51 @@
+RELAY DATA FUTURES GRATIS (CLOUDFLARE WORKERS)
+Untuk jaringan yang memblokir Binance Futures. Cukup dibuat sekali.
+
+A. BUAT AKUN (gratis, tanpa kartu kredit)
+1. Buka https://dash.cloudflare.com/sign-up
+2. Daftar pakai email kamu, lalu verifikasi email.
+
+B. BUAT WORKER
+1. Di dashboard Cloudflare, klik menu kiri "Workers & Pages" (atau "Compute (Workers)").
+2. Klik "Create" -> "Create Worker" (template "Hello World").
+3. Beri nama: arya-relay
+4. Klik "Deploy".
+5. Klik "Edit code".
+6. Hapus SEMUA kode yang ada, lalu tempel kode di bawah ini (dari baris "export default" sampai tanda "};" terakhir).
+7. Klik "Deploy" (kanan atas).
+8. Salin alamat worker-nya, contoh: https://arya-relay.namamu.workers.dev
+
+C. SAMBUNGKAN KE APLIKASI
+1. Buka Arya Trading Desk -> Pengaturan -> "Relay data futures".
+2. Tempel alamat tadi (tanpa garis miring di belakang).
+3. Klik "Tes & simpan". Kalau berhasil, aplikasi dimuat ulang dan kotak kuning "Mode cadangan" hilang.
+
+Catatan:
+- Paket gratis Cloudflare: 100.000 permintaan per hari. Satu scan memakai sekitar 350-700 permintaan, jadi cukup untuk scan tiap jam.
+- Relay ini hanya meneruskan data harga publik Binance Futures (tidak ada login, tidak ada akun Binance).
+- Kalau "Tes & simpan" gagal dengan pesan "restricted location" (kode 451), berarti Binance menolak server Cloudflare di lokasi itu. Hapus alamat relay dan pakai mode spot atau jaringan lain.
+
+======================== KODE (tempel mulai baris di bawah) ========================
+
+export default {
+  async fetch(request) {
+    const cors = {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, OPTIONS',
+      'Access-Control-Allow-Headers': '*'
+    };
+    if (request.method === 'OPTIONS') return new Response(null, { headers: cors });
+    if (request.method !== 'GET') return new Response('Hanya GET', { status: 405, headers: cors });
+    const url = new URL(request.url);
+    // hanya data publik Binance Futures
+    if (!url.pathname.startsWith('/fapi/v1/') && !url.pathname.startsWith('/futures/data/')) {
+      return new Response('Relay Arya: hanya /fapi/v1/ dan /futures/data/', { status: 404, headers: cors });
+    }
+    const target = 'https://fapi.binance.com' + url.pathname + url.search;
+    const ttl = url.pathname.includes('klines') ? 20 : url.pathname.includes('exchangeInfo') ? 600 : 10;
+    const res = await fetch(target, { cf: { cacheTtl: ttl, cacheEverything: true } });
+    const headers = new Headers(res.headers);
+    Object.entries(cors).forEach(([k, v]) => headers.set(k, v));
+    return new Response(res.body, { status: res.status, headers });
+  }
+};
