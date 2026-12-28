@@ -131,10 +131,10 @@ async function getJ(url, ttl = 0) {
 }
 // Kalau fapi.binance.com diblokir provider, pakai data Binance Spot (data-api.binance.vision).
 const SPOT = 'https://data-api.binance.vision';
-let SPOTMODE = false;
-const probe = () => probe.p || (probe.p = (async () => { try { const c = new AbortController(); setTimeout(() => c.abort(), 6000); const r = await fetch(API + '/fapi/v1/time', {cache: 'no-store', signal: c.signal}); SPOTMODE = !r.ok; } catch (e) { SPOTMODE = true; } return SPOTMODE; })());
+let SPOTMODE = false, DATASRC = 'binance';
+const probe = () => probe.p || (probe.p = (async () => { try { const c = new AbortController(); setTimeout(() => c.abort(), 6000); const r = await fetch(API + '/fapi/v1/time', {cache: 'no-store', signal: c.signal}); SPOTMODE = !r.ok; if (r.ok) { try { const j = await r.json(); DATASRC = j.source || 'binance'; } catch (e) {} } } catch (e) { SPOTMODE = true; } return SPOTMODE; })());
 const FUT_NOTE = '<div class="note">Data futures (funding, OI, long/short) tidak bisa dimuat: <b>fapi.binance.com diblokir provider internetmu</b>. Aktifkan DNS aman Cloudflare di chrome://settings/security, lalu muat ulang.</div>';
-const spotBanner = () => SPOTMODE ? '<div class="banner y"><b>Mode cadangan: data Binance Spot.</b><span>Server Binance Futures diblokir di jaringanmu, jadi chart dibaca dari pasangan spot (polanya hampir sama). Koin yang hanya ada di futures tidak ikut. Untuk data futures lengkap, aktifkan DNS aman Cloudflare di chrome://settings/security.</span></div>' : '';
+const spotBanner = () => !SPOTMODE && DATASRC === 'bybit' ? '<div class="banner g"><b>Data futures lewat relay: Bybit USDT Perpetual.</b><span>Binance diblokir di jaringanmu, jadi candle, volume, funding dan OI diambil dari Bybit. Bentuk chart hampir sama dengan Binance, tapi harga & volume sedikit berbeda dan daftar koinnya tidak 100% sama. Cocokkan di TradingView sebelum entry. Top trader & rasio taker tidak tersedia.</span></div>' : SPOTMODE ? '<div class="banner y"><b>Mode cadangan: data Binance Spot.</b><span>Server Binance Futures diblokir di jaringanmu, jadi chart dibaca dari pasangan spot (polanya hampir sama). Koin yang hanya ada di futures tidak ikut. Untuk data futures lengkap, aktifkan DNS aman Cloudflare di chrome://settings/security.</span></div>' : '';
 const klines = async (sym, tf, lim = 300) => (await probe(), SPOTMODE ? getJ(`${SPOT}/api/v3/klines?symbol=${sym}&interval=${tf}&limit=${Math.min(lim, 1000)}`, 60000) : getJ(`${API}/fapi/v1/klines?symbol=${sym}&interval=${tf}&limit=${lim}`, 60000)).then(a => a.map(k => ({t: k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[7]})));
 const tickers = async (fresh) => (await probe(), getJ(SPOTMODE ? SPOT + '/api/v3/ticker/24hr' : API + '/fapi/v1/ticker/24hr', fresh ? 0 : 60000));
 const tick1 = async sym => (await probe(), getJ((SPOTMODE ? SPOT + '/api/v3' : API + '/fapi/v1') + '/ticker/24hr?symbol=' + sym, 30000));
@@ -147,11 +147,11 @@ async function exInfo() {
       .filter(x => !STABLE.test(x.b) && !/(UP|DOWN|BULL|BEAR)$/.test(x.b));
   }
   const c = LS.get('exinfo', null);
-  if (c && Date.now() - c.t < 6 * 3600e3) return c.d;
+  if (c && c.src === DATASRC && Date.now() - c.t < 6 * 3600e3) return c.d;
   const j = await getJ(API + '/fapi/v1/exchangeInfo');
   const d = j.symbols.filter(s => s.contractType === 'PERPETUAL' && s.quoteAsset === 'USDT' && s.status === 'TRADING')
     .map(s => ({s: s.symbol, b: s.baseAsset, ut: s.underlyingType || '', st: (s.underlyingSubType || []).join(','), ob: s.onboardDate || 0}));
-  LS.set('exinfo', {t: Date.now(), d});
+  LS.set('exinfo', {t: Date.now(), d, src: DATASRC});
   return d;
 }
 const NON_CRYPTO = new Set('NVDA,TSLA,AAPL,AMZN,MSFT,META,GOOGL,AMD,INTC,MU,MSTR,COIN,HOOD,CRCL,PLTR,ORCL,AVGO,TSM,QQQ,SPY,TQQQ,SQQQ,SOXL,SOXS,SNDK,SKHYNIX,SAMSUNG,XAU,XAG,XAUT,PAXG,CL,BZ,NATGAS,COPPER,XPT,XPD,EWY,EWT,EWZS,EIDO,KORU,MSTU,NVDL,BMNR,CRWV,NBIS,MRVL,BABA,TENCENT,HK0700,HK1810,ASML,DJT,CRWD,APP,AMC,MRNA,UNH,KO,PFE,NFLX,EBAY,KLAC,WDC,LRCX,AMAT,IBM,SHOP,DELL,QCOM,ARM,NOW,PATH,ASTS,PANW,MDB,GTLB,RIVN,TEAM,IBKR,DIS,CAT,MARA,CVNA,SONY,IONQ,ADBE,CRDO,SNPS,ALAB,NET,BAC,SOXX,ZM,XOM,RKLB,USDC,BTCDOM,DEFI,USDBRL,SPCX,SKHY,SNXX,DRAM,MUU,SKUU,SKDD,STXX,UVXY,INX,OPENAI,MINIMAX,ZHIPU,UNITREE,POPMART,BYD,CXMT,LLY,TEM,AAOI,COHR,LITE,VRT,IREN,AXTI,CIEN,TER,WEN,GLW,ONDS,RDDT,SHAZ,QNTX,VKTX,HUT,CBRS,CHIP'.split(','));
@@ -567,18 +567,18 @@ async function loadFut() {
       getJ(API + '/fapi/v1/premiumIndex?symbol=BTCUSDT', 60000),
       getJ(API + '/futures/data/openInterestHist?symbol=BTCUSDT&period=4h&limit=7', 300000),
       getJ(API + '/futures/data/globalLongShortAccountRatio?symbol=BTCUSDT&period=4h&limit=1', 300000),
-      getJ(API + '/futures/data/takerlongshortRatio?symbol=BTCUSDT&period=4h&limit=1', 300000),
+      getJ(API + '/futures/data/takerlongshortRatio?symbol=BTCUSDT&period=4h&limit=1', 300000).catch(() => null),
       topTrader('BTCUSDT').catch(() => null)
     ]);
     const fr = +pi.lastFundingRate * 100; LS.set('frBTC', fr); updTick();
-    const oiNow = +oiH[oiH.length - 1].sumOpenInterestValue, oiOld = +oiH[0].sumOpenInterestValue, lsr = +ls[0].longShortRatio, tr = +tk[0].buySellRatio, oiCh = (oiNow / oiOld - 1) * 100;
+    const oiNow = +oiH[oiH.length - 1].sumOpenInterestValue, oiOld = +oiH[0].sumOpenInterestValue, lsr = +ls[0].longShortRatio, tr = tk && tk[0] ? +tk[0].buySellRatio : null, oiCh = (oiNow / oiOld - 1) * 100;
     const item = (k, v, note) => `<div class="row"><span>${k}</span><b>${v}</b></div><div class="note" style="margin-top:-6px">${note}</div>`;
     const pc = BTC ? BTC.chg : 0;
     $('#futBox').innerHTML =
       item('Funding rate', `<span class="${fr > 0.03 ? 'dn' : fr < 0 ? 'up' : ''}">${sgn(fr, 4)}%</span>`, fr > 0.03 ? 'Positif tinggi: long ramai, rawan flush ke bawah.' : fr < 0 ? 'Negatif: short ramai, rawan short squeeze.' : 'Normal.') +
       item('Open interest', big(oiNow), `24 jam ${pct(oiCh, 1)}. ${oiCh > 2 && pc > 0 ? 'OI naik + harga naik: long baru masuk, tren ada tenaga.' : oiCh > 2 && pc < 0 ? 'OI naik + harga turun: short baru masuk.' : oiCh < -2 ? 'OI turun: posisi ditutup, gerakan kurang bertenaga.' : 'Datar: belum ada posisi baru yang meyakinkan.'}`) +
       item('Rasio akun long/short', n2(lsr, 2), lsr > 1.5 ? 'Akun long jauh lebih banyak: hati-hati turun mendadak.' : lsr < 0.8 ? 'Akun short lebih banyak.' : 'Seimbang.') +
-      item('Rasio taker beli/jual (4j)', n2(tr, 2), tr > 1 ? 'Pembeli agresif lebih banyak.' : 'Penjual agresif lebih banyak.') +
+      (tr != null ? item('Rasio taker beli/jual (4j)', n2(tr, 2), tr > 1 ? 'Pembeli agresif lebih banyak.' : 'Penjual agresif lebih banyak.') : '') + (DATASRC === 'bybit' ? '<p class="note">Sumber: Bybit Futures (lewat relay).</p>' : '') +
       (tt ? item('Top trader long/short (pengganti whale)', `${n2(tt.now, 2)} <span class="note">${n2(tt.lp, 0)}% long</span>`, `24 jam ${pct(tt.ch, 1)}. ${tt.txt}`) : '');
   } catch (e) { $('#futBox').innerHTML = apiErr(e); }
 }
@@ -907,7 +907,7 @@ async function coinDetail(sym, tf) {
         <div id="cdWhale"></div>
       </div>
     </div>
-    <div class="chips" style="margin:14px 0"><a class="btn sm" href="https://www.tradingview.com/chart/?symbol=BINANCE:${esc(sym)}.P&interval=${tf === '4h' ? 240 : tf === '2h' ? 120 : 60}" target="_blank" rel="noopener">Buka di TradingView</a><a class="btn sm" href="https://www.binance.com/en/futures/${esc(sym)}" target="_blank" rel="noopener">Buka di Binance</a><button class="btn sm" id="cdWatch">${W.includes(r.b) ? '★ Di watchlist' : '☆ Watchlist'}</button><button class="btn sm" id="cdAlert">Pasang alert</button><button class="btn sm" id="cdLog">Catat di jurnal</button></div>
+    <div class="chips" style="margin:14px 0"><a class="btn sm" href="https://www.tradingview.com/chart/?symbol=${DATASRC === 'bybit' ? 'BYBIT' : 'BINANCE'}:${esc(sym)}.P&interval=${tf === '4h' ? 240 : tf === '2h' ? 120 : 60}" target="_blank" rel="noopener">Buka di TradingView</a><a class="btn sm" href="https://www.binance.com/en/futures/${esc(sym)}" target="_blank" rel="noopener">Buka di Binance</a><button class="btn sm" id="cdWatch">${W.includes(r.b) ? '★ Di watchlist' : '☆ Watchlist'}</button><button class="btn sm" id="cdAlert">Pasang alert</button><button class="btn sm" id="cdLog">Catat di jurnal</button></div>
     <p class="note">Hasil baca otomatis dari candle Binance, bisa meleset. Selalu cocokkan dengan chart TradingView sebelum entry. Keputusan tetap di kamu.</p>
     <h3>Kalkulator posisi</h3><div class="form" id="cdCalc" style="margin-top:8px"></div><div id="cdOut" class="list" style="margin-top:10px"></div>`;
   const segs = [];
@@ -1248,7 +1248,7 @@ $('#sSave').onclick = () => { S.cap = +$('#sCap').value || S.cap; S.risk = +$('#
 $('#sRelaySave').onclick = async () => {
   const v = $('#sRelay').value.trim().replace(/\/+$/, '');
   if (v && !/^https:\/\/[^/]+$/.test(v)) { $('#sRelayMsg').textContent = 'Alamat harus seperti https://nama.akunmu.workers.dev (tanpa garis miring di belakang).'; return; }
-  if (v) { $('#sRelayMsg').textContent = 'Mengetes relay…'; try { const r = await fetch(v + '/fapi/v1/time', {cache: 'no-store'}); const j = await r.json(); if (!j.serverTime) throw new Error(JSON.stringify(j).slice(0, 80)); } catch (e) { $('#sRelayMsg').textContent = 'Relay belum bisa dipakai: ' + e.message; return; } }
+  if (v) { $('#sRelayMsg').textContent = 'Mengetes relay…'; try { const r = await fetch(v + '/fapi/v1/time', {cache: 'no-store'}); const j = await r.json(); if (!j.serverTime) throw new Error(JSON.stringify(j).slice(0, 80)); const k = await (await fetch(v + '/fapi/v1/klines?symbol=BTCUSDT&interval=1h&limit=5', {cache: 'no-store'})).json(); if (!Array.isArray(k) || !k.length) throw new Error('data candle kosong: ' + JSON.stringify(k).slice(0, 80)); } catch (e) { $('#sRelayMsg').textContent = 'Relay belum bisa dipakai: ' + e.message; return; } }
   S.relay = v; saveMeta(); $('#sRelayMsg').textContent = v ? 'Relay berhasil. Aplikasi dimuat ulang…' : 'Relay dimatikan. Aplikasi dimuat ulang…'; setTimeout(() => location.reload(), 800);
 };
 $('#sAutoSave').onclick = () => { S.autoM = +$('#sAutoM').value; S.autoS = +$('#sAutoS').value; LS.set('nextScan', nextScanAt() || 0); saveMeta(); toast('Update otomatis disimpan'); updLines(); };
