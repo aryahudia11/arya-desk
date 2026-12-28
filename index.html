@@ -268,7 +268,7 @@ kbd{display:inline-block;padding:1px 6px;border-radius:5px;border:1px solid var(
 <section class="view" id="v-screener">
   <div class="head"><div><h1>Screener</h1><p id="scSub">Struktur (HH/HL), zona demand/supply, EMA dan rencana entry dibaca dari candle Binance, koin satu per satu.</p></div><span class="sp"></span>
     <select id="scTF" aria-label="Timeframe struktur" style="width:auto"><option value="1h">Struktur H1</option><option value="4h">Struktur H4</option></select>
-    <select id="scVol" aria-label="Volume minimum" style="width:auto"><option value="1e6">Vol ≥ $1 juta</option><option value="3e6" selected>Vol ≥ $3 juta</option><option value="15e6">Vol ≥ $15 juta</option></select>
+    <select id="scVol" aria-label="Volume minimum" style="width:auto"><option value="0">Semua koin (tanpa batas)</option><option value="3e5">Vol ≥ $300 ribu</option><option value="1e6">Vol ≥ $1 juta</option><option value="3e6" selected>Vol ≥ $3 juta</option><option value="15e6">Vol ≥ $15 juta</option></select>
     <button class="btn pri" id="scRun">Scan sekarang</button></div>
   <div id="scBanner"></div>
   <div id="alertBox"></div>

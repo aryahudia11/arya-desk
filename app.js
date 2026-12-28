@@ -749,7 +749,7 @@ async function pool(items, n, fn, prog) {
   await Promise.all(Array.from({length: n}, async () => { while (i < items.length) { const k = i++; try { out[k] = await fn(items[k]); } catch (e) { out[k] = {err: e.message, ...items[k]}; } done++; prog && prog(done, items.length); } }));
   return out;
 }
-const retry = async (f, n = 3) => { for (let a = 0; a < n; a++) { try { return await f(); } catch (e) { if (a === n - 1) throw e; await new Promise(r => setTimeout(r, 700 * (a + 1))); } } };
+const retry = async (f, n = 3) => { for (let a = 0; a < n; a++) { try { return await f(); } catch (e) { if (a === n - 1) throw e; await new Promise(r => setTimeout(r, (DATASRC === 'bybit' ? 1500 : 700) * (a + 1))); } } };
 const slim = (x, a) => ({s: x.s, b: x.b, v: x.v, ch: x.ch, ob: x.ob, tfi: x.tfi, p: a.t1.c, side: a.side, st: {s: a.st.s, brk: a.st.brk, dir: a.st.dir, strong: a.st.strong}, st4: a.st4,
   zs: {txt: a.zs.txt, code: a.zs.code, dist: a.zs.dist}, z: a.z && {top: a.z.top, bot: a.z.bot, kind: a.z.kind, tests: a.z.tests, fresh: a.z.fresh}, pl: a.pl, score: a.score, grade: a.grade, sig: a.sig, why: a.why,
   cp: a.cp && {bars: a.cp.bars, pattern: a.cp.pattern, ok: a.cp.ok}, fz: a.fs && {z: !!a.fs.zoneOk, t: !!a.fs.tlOk, b: !!a.fs.breakout, n: (a.fs.checks || []).filter(c => c.ok === true).length, m: (a.fs.checks || []).length}, rec: a.rec && a.rec.act, t2up: a.t2.up, d21: a.t1.d21, d21h4: a.t4.d21, atrPct: a.atrPct, pb: a.pb.ok});
@@ -764,7 +764,7 @@ async function runScan() {
     const list = tk.filter(t => ok.has(t.symbol) && +t.quoteVolume >= min).map(t => ({s: t.symbol, b: ok.get(t.symbol).b, v: +t.quoteVolume, ch: +t.priceChangePercent, ob: ok.get(t.symbol).ob, tfi: !isCrypto(ok.get(t.symbol))})).sort((a, b) => b.v - a.v);
     unlocks().catch(() => {});
     const btcR = AD.rets(kb.slice(-73)), btcT = kb[kb.length - 1].t;
-    const rows = await pool(list, 6, async x => {
+    const rows = await pool(list, DATASRC === 'bybit' ? 3 : 6, async x => {
       const k1 = await retry(() => klines(x.s, '1h', 499)); if (k1.length < 120) throw new Error('data kurang');
       KCACHE[x.s + '1h'] = k1;
       let k4 = null, a = AD.analyze(k1, null, {tf});
@@ -775,6 +775,7 @@ async function runScan() {
       const base = k1[k1.length - 25] && k1[k1.length - 25].c; if (base) r.c24 = k1.slice(-25).map(q => +((q.c / base - 1) * 100).toFixed(2));
       return r;
     }, (d, t) => $('#scProg').textContent = `Membaca chart ${d} dari ${t} koin…`);
+    for (let i = 0; i < rows.length; i++) if (rows[i] && rows[i].err) { $('#scProg').textContent = `Mencoba ulang ${list[i].b}…`; await new Promise(r => setTimeout(r, 800)); try { const k1 = await klines(list[i].s, '1h', 499), k4 = await klines(list[i].s, '4h', 300); KCACHE[list[i].s + '1h'] = k1; KCACHE[list[i].s + '4h'] = k4; const a = AD.analyze(k1, k4, {tf}); const r = slim(list[i], a); r.ch1 = (k1[k1.length - 1].c / k1[k1.length - 2].c - 1) * 100; rows[i] = r; } catch (e) {} }
     const good = rows.filter(r => !r.err), failed = rows.filter(r => r.err).map(r => r.b);
     const chs = good.map(r => r.ch).sort((a, b) => a - b);
     const br = {n: good.length, h1: good.filter(r => r.d21 > 0).length / (good.length || 1) * 100, h4: good.filter(r => r.d21h4 > 0).length / (good.length || 1) * 100,
