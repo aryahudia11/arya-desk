@@ -37,10 +37,19 @@ const PER = {'5m': '5min', '15m': '15min', '30m': '30min', '1h': '1h', '4h': '4h
 
 const json = (d, status = 200) => new Response(JSON.stringify(d), {status, headers: {...CORS, 'content-type': 'application/json'}});
 async function by(path, ttl = 10) {
-  const r = await fetch(B + path, {cf: {cacheTtl: ttl, cacheEverything: true}});
-  const j = await r.json();
-  if (j.retCode !== 0) throw new Error(j.retMsg || 'Bybit error');
-  return j.result;
+  let last = '';
+  for (let a = 0; a < 4; a++) {
+    try {
+      const r = await fetch(B + path, {cf: {cacheTtlByStatus: {'200-299': ttl, '300-599': 0}, cacheEverything: true}});
+      const t = await r.text();
+      let j; try { j = JSON.parse(t); } catch (e) { throw new Error('HTTP ' + r.status + ' ' + t.slice(0, 60)); }
+      if (j.retCode === 0) return j.result;
+      last = j.retMsg || ('retCode ' + j.retCode);
+      if (!/too many|frequen|limit|10006|10018/i.test(last + j.retCode)) throw new Error(last);
+    } catch (e) { last = e.message; if (/Invalid|not exist|symbol/i.test(last)) break; }
+    await new Promise(r => setTimeout(r, 400 * (a + 1)));
+  }
+  throw new Error(last || 'Bybit error');
 }
 async function tickers(ttl = 10) { return (await by('/v5/market/tickers?category=linear', ttl)).list.filter(t => t.symbol.endsWith('USDT')); }
 async function instruments() {

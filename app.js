@@ -764,7 +764,7 @@ async function runScan() {
     const list = tk.filter(t => ok.has(t.symbol) && +t.quoteVolume >= min).map(t => ({s: t.symbol, b: ok.get(t.symbol).b, v: +t.quoteVolume, ch: +t.priceChangePercent, ob: ok.get(t.symbol).ob, tfi: !isCrypto(ok.get(t.symbol))})).sort((a, b) => b.v - a.v);
     unlocks().catch(() => {});
     const btcR = AD.rets(kb.slice(-73)), btcT = kb[kb.length - 1].t;
-    const rows = await pool(list, DATASRC === 'bybit' ? 3 : 6, async x => {
+    const rows = await pool(list, DATASRC === 'bybit' ? 2 : 6, async x => {
       const k1 = await retry(() => klines(x.s, '1h', 499)); if (k1.length < 120) throw new Error('data kurang');
       KCACHE[x.s + '1h'] = k1;
       let k4 = null, a = AD.analyze(k1, null, {tf});
@@ -812,7 +812,7 @@ function drawScan() {
   const q = $('#scSearch').value.trim().toUpperCase(), v = btcVerdict(BTC), only = $('#scBtc').checked;
   let rows = sc.rows.filter(r => !q || r.b.includes(q));
   if (scFilter === 'aktif') rows = rows.filter(r => r.sig !== 'skip');
-  if (scFilter === 'pola') rows = rows.filter(r => r.cp && r.cp.ok && r.st.dir === r.side);
+  if (scFilter === 'pola') rows = rows.filter(r => r.cp && r.cp.ok);
   if (['entry', 'siap', 'pantau'].includes(scFilter)) rows = rows.filter(r => r.sig === scFilter);
   if (scFilter === 'long') rows = rows.filter(r => r.side === 1 && r.sig !== 'skip');
   if (scFilter === 'short') rows = rows.filter(r => r.side === -1 && r.sig !== 'skip');

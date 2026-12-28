@@ -267,9 +267,13 @@
     const realName = sg === 1 ? pattern : (NAMES_S[pattern] || pattern);
     const isL = sg === 1;
     const chk = (key, label, ok, detail, pts, part = 0) => ({key, label, ok, detail, pts: ok === true ? pts : ok === 'part' ? part : 0, max: pts});
-    const stOk = st && st.dir === side ? (st.strong ? true : 'part') : false;
+    // struktur dinilai dari swing sampai puncak impuls (pullback flag sendiri membuat lower low kecil, jangan dihitung)
+    const stPre = structure(m.slice(0, Math.min(m.length, P + 4)), 3);
+    const preTxt = sg === 1 ? stPre.s : stPre.s.replace('Naik', 'TURUN').replace('Turun', 'Naik').replace('TURUN', 'Turun');
+    const stOk = stPre.dir === 1 ? (stPre.strong ? true : 'part') : (st && st.dir === side ? (st.strong ? true : 'part') : false);
+    res.stPre = {dir: stPre.dir * sg, strong: stPre.strong, s: preTxt};
     res.checks = [
-      chk('st', isL ? 'Struktur H1: 2 HH + 2 HL' : 'Struktur H1: 2 LH + 2 LL', stOk, st ? st.s : '–', 15, 8),
+      chk('st', isL ? 'Struktur H1: 2 HH + 2 HL' : 'Struktur H1: 2 LH + 2 LL', stOk, `sebelum pullback: ${preTxt}${st ? ' · sekarang: ' + st.s : ''}`, 15, 8),
       chk('imp', isL ? 'Impuls kuat menembus resistance' : 'Impuls kuat menembus support', impAtr >= 3 && bos ? true : impAtr >= 3 ? 'part' : false, `${impAtr.toFixed(1)}× ATR dalam ${P - S} jam${bos ? ', tembus high/low sebelumnya' : ', belum tembus level penting'}`, 10, 5),
       chk('pat', 'Bentuk pola kompresi', valid ? true : false, `${realName}${valid ? '' : retr > 0.7 ? ' · pullback terlalu dalam' : ''}`, 15),
       chk('dur', 'Durasi kompresi 18–36 jam', dur === 'ok' ? true : dur === 'hampir' ? 'part' : false, `${flagBars} jam sejak ${isL ? 'puncak' : 'lembah'} impuls${dur === 'lama' ? ' (terlalu lama)' : dur === 'baru' ? ' (baru mulai)' : ''}`, 15, 7),
@@ -291,13 +295,21 @@
     const kS = stTF === 4 ? (k4 || agg(k1, 4)) : k1;
     const k2 = agg(k1, 2), kA4 = k4 || agg(k1, 4);
     const a = atr(kS) || (kS[kS.length - 1].c * 0.01);
-    const st = structure(kS), stH4 = structure(kA4, 2);
+    const st3 = structure(kS), st5 = structure(kS, 5), stH4 = structure(kA4, 2);
+    const st = st5.dir !== 0 ? st5 : st3;
     const t1 = trendEMA(k1), t2 = trendEMA(k2), t4 = trendEMA(kA4);
-    const side = st.dir !== 0 ? st.dir : (t2.up === true ? 1 : t2.up === false ? -1 : 0);
-    const z = side ? zoneFor(kS, st.piv, a, side) : null;
+    // arah: struktur besar → EMA H2 → kalau masih ragu, coba pola long & short lalu ambil yang lebih lengkap
+    let side = st.dir !== 0 ? st.dir : (t2.up === true ? 1 : t2.up === false ? -1 : 0);
+    const tryS = sd => { const zz = zoneFor(kS, st.piv, a, sd); return {sd, z: zz, fs: flagSetup(kS, sd, a, zz, st)}; };
+    let best = side ? tryS(side) : null;
+    if (!side || !best.fs.valid) {
+      const alt = [1, -1].filter(x => !best || x !== best.sd).map(tryS);
+      for (const c of alt) if (!best || (c.fs.valid && !best.fs.valid) || (c.fs.valid === best.fs.valid && c.fs.score > best.fs.score + 15)) best = c;
+    }
+    side = best ? best.sd : 0;
+    const z = best ? best.z : null, fs = best ? best.fs : {checks: [], score: 0, valid: false, ok: false, pattern: '–', flagBars: 0};
     const zs = side ? zoneStatus(kS, z, a, side) : {txt: 'Sideways', code: 'none'};
     const pb = side ? pullback(kS, side) : {ok: false};
-    const fs = side ? flagSetup(kS, side, a, z, st) : {checks: [], score: 0, valid: false, ok: false, pattern: '–', flagBars: 0};
     const pl = side ? (fs.valid ? fs.plan : plan(kS, st, z, a, side)) : null;
     const cp = {bars: fs.flagBars || 0, pattern: fs.pattern || '–', ok: !!fs.ok, valid: !!fs.valid, lines: fs.lines};
     let sc = fs.score || 0; const why = (fs.checks || []).filter(c => c.pts > 0).map(c => c.label);
@@ -311,7 +323,8 @@
     sc = Math.max(0, Math.min(100, Math.round(sc)));
     const grade = sc >= 90 ? 'A+' : sc >= 80 ? 'A' : sc >= 70 ? 'B' : sc >= 55 ? 'C' : '–';
     let sig = 'skip';
-    if (side && st.dir === side) {
+    const trendOk = side && (st.dir === side || (fs.stPre && fs.stPre.dir === side && fs.valid));
+    if (trendOk) {
       if (sc >= 80 && fs.ok && (fs.zoneOk || fs.tlOk) && pl && pl.rr >= 3 && fs.breakout) sig = 'entry';
       else if (sc >= 65 && fs.valid && fs.flagBars >= 10 && (fs.zoneOk || fs.tlOk)) sig = 'siap';
       else if (sc >= 50) sig = 'pantau';
@@ -321,7 +334,8 @@
       : sig === 'siap' ? {act: 'SIAP ' + S, txt: `Siapkan ${S}: pola ${fs.pattern} ${fs.flagBars} jam di area konfluensi. Pasang alert di garis pola, entry setelah candle H1 close menembus.`}
       : sig === 'pantau' ? {act: 'PANTAU', txt: `Tren ${side === 1 ? 'naik' : 'turun'}, tapi pola belum lengkap. Masukkan watchlist, belum entry.`}
       : {act: 'TUNGGU', txt: side ? 'Belum ada setup sesuai pola WIN. Lewati.' : 'Struktur sideways, lewati.'};
-    return {side, st: {s: st.s, dir: st.dir, strong: st.strong, brk: st.brk, highs: st.highs, lows: st.lows, since: st.since},
+    const stView = side && fs.valid && fs.stPre && fs.stPre.dir === side && st.dir !== side ? {s: fs.stPre.s + ' · pullback', dir: side, strong: fs.stPre.strong} : {s: st.s, dir: st.dir, strong: st.strong};
+    return {side, st: {s: stView.s, dir: stView.dir, strong: stView.strong, brk: st.brk, highs: st.highs, lows: st.lows, since: st.since},
       st4: {s: stH4.s, dir: stH4.dir}, t1, t2, t4, atr: a, atrPct: a / t1.c * 100, z, zs, pb: {ok: pb.ok, bars: pb.bars}, fs, cp, pl, score: sc, grade, sig, why, pen, rec};
   };
   root.AD = {ema, atr, agg, swings, structure, zoneFor, zoneStatus, pullback, compression, flagSetup, plan, pearson, rets, trendEMA, analyze};
