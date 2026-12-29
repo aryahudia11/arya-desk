@@ -657,7 +657,7 @@ async function loadOI() {
     const rows = (await pool(l, 5, async x => { const h = await getJ(`${API}/futures/data/openInterestHist?symbol=${x.s}&period=1h&limit=25`, 600000); const a = +h[0].sumOpenInterestValue, z = +h[h.length - 1].sumOpenInterestValue; return {...x, oi: z, oiCh: (z / a - 1) * 100}; })).filter(r => r && !r.err);
     const mean = r => r.oiCh > 0 && r.ch > 0 ? 'Long baru masuk' : r.oiCh > 0 && r.ch < 0 ? 'Short baru masuk' : r.oiCh < 0 && r.ch > 0 ? 'Short ditutup (squeeze)' : 'Long ditutup';
     rows.sort((a, b) => Math.abs(b.oiCh) - Math.abs(a.oiCh));
-    $('#oiBox').innerHTML = `<div class="scroll"><table><thead><tr><th class="name">Koin</th><th class="n">OI 24j</th><th class="n">Harga 24j</th><th class="n">OI</th><th>Artinya</th></tr></thead><tbody>${rows.slice(0, 12).map(r => `<tr><td class="name"><b>${esc(r.b)}</b></td><td class="n ${cls(r.oiCh)}">${pct(r.oiCh)}</td><td class="n ${cls(r.ch)}">${pct(r.ch)}</td><td class="n">${big(r.oi)}</td><td>${esc(mean(r))}</td></tr>`).join('')}</tbody></table></div>`;
+    $('#oiBox').innerHTML = `<div class="scroll"><table><thead><tr><th class="name">Koin</th><th class="n">OI 24j</th><th class="n">Harga 24j</th><th class="n">OI</th><th>Artinya</th></tr></thead><tbody>${rows.slice(0, 12).map(r => `<tr><td class="name"><b>${esc(r.b)}</b>${(c => c ? `<br><span class="note">${esc(c)}</span>` : '')((SEC_ALL[r.b] || SEC_ALL[r.b.replace(/^1000+|^1M/, '')] || [])[0])}</td><td class="n ${cls(r.oiCh)}">${pct(r.oiCh)}</td><td class="n ${cls(r.ch)}">${pct(r.ch)}</td><td class="n">${big(r.oi)}</td><td>${esc(mean(r))}</td></tr>`).join('')}</tbody></table></div>`;
   } catch (e) { $('#oiBox').innerHTML = apiErr(e); }
 }
 let corrTab = 'ikut';
@@ -776,19 +776,20 @@ async function runScan() {
     const ok = new Map(info.filter(x => tradfi || isCrypto(x)).map(x => [x.s, x]));
     const list = tk.filter(t => ok.has(t.symbol) && +t.quoteVolume >= min).map(t => ({s: t.symbol, b: ok.get(t.symbol).b, v: +t.quoteVolume, ch: +t.priceChangePercent, ob: ok.get(t.symbol).ob, tfi: !isCrypto(ok.get(t.symbol))})).sort((a, b) => b.v - a.v);
     unlocks().catch(() => {});
+    const FR = new Map(); try { (await getJ(API + '/fapi/v1/premiumIndex', 120000)).forEach(x => FR.set(x.symbol, +x.lastFundingRate * 100)); } catch (e) {}
     const btcR = AD.rets(kb.slice(-73)), btcT = kb[kb.length - 1].t;
     const rows = await pool(list, DATASRC === 'bybit' ? 2 : 6, async x => {
       const k1 = await klinesSafe(x.s, '1h', 499); if (k1.length < 120) throw new Error('data kurang');
       KCACHE[x.s + '1h'] = k1;
       let k4 = null, a = AD.analyze(k1, null, {tf});
       if (tf === '4h' || a.sig !== 'skip' || a.score >= 45) { try { k4 = await klinesSafe(x.s, '4h', 300); KCACHE[x.s + '4h'] = k4; a = AD.analyze(k1, k4, {tf}); } catch (e) {} }
-      const r = slim(x, a); if (k1.src) r.src = k1.src;
+      const r = slim(x, a); if (k1.src) r.src = k1.src; if (FR.has(x.s)) r.fr = FR.get(x.s);
       r.ch1 = (k1[k1.length - 1].c / k1[k1.length - 2].c - 1) * 100;
       if (k1[k1.length - 1].t === btcT) { const pc = AD.pearson(AD.rets(k1.slice(-73)), btcR); if (pc) { r.corr = +pc.corr.toFixed(3); r.beta = +pc.beta.toFixed(3); } }
       const base = k1[k1.length - 25] && k1[k1.length - 25].c; if (base) r.c24 = k1.slice(-25).map(q => +((q.c / base - 1) * 100).toFixed(2));
       return r;
     }, (d, t) => $('#scProg').textContent = `Membaca chart ${d} dari ${t} koin…`);
-    for (let i = 0; i < rows.length; i++) if (rows[i] && rows[i].err) { $('#scProg').textContent = `Mencoba ulang ${list[i].b}…`; await new Promise(r => setTimeout(r, 800)); try { const k1 = await klinesSafe(list[i].s, '1h', 499), k4 = await klinesSafe(list[i].s, '4h', 300).catch(() => null); KCACHE[list[i].s + '1h'] = k1; KCACHE[list[i].s + '4h'] = k4; const a = AD.analyze(k1, k4, {tf}); const r = slim(list[i], a); if (k1.src) r.src = k1.src; r.ch1 = (k1[k1.length - 1].c / k1[k1.length - 2].c - 1) * 100; rows[i] = r; } catch (e) {} }
+    for (let i = 0; i < rows.length; i++) if (rows[i] && rows[i].err) { $('#scProg').textContent = `Mencoba ulang ${list[i].b}…`; await new Promise(r => setTimeout(r, 800)); try { const k1 = await klinesSafe(list[i].s, '1h', 499), k4 = await klinesSafe(list[i].s, '4h', 300).catch(() => null); KCACHE[list[i].s + '1h'] = k1; KCACHE[list[i].s + '4h'] = k4; const a = AD.analyze(k1, k4, {tf}); const r = slim(list[i], a); if (k1.src) r.src = k1.src; if (FR.has(list[i].s)) r.fr = FR.get(list[i].s); r.ch1 = (k1[k1.length - 1].c / k1[k1.length - 2].c - 1) * 100; rows[i] = r; } catch (e) {} }
     const good = rows.filter(r => !r.err), failed = rows.filter(r => r.err).map(r => r.b), whyFail = rows.filter(r => r.err).slice(0, 3).map(r => r.b + ': ' + r.err).join(' | ');
     const chs = good.map(r => r.ch).sort((a, b) => a - b);
     const br = {n: good.length, h1: good.filter(r => r.d21 > 0).length / (good.length || 1) * 100, h4: good.filter(r => r.d21h4 > 0).length / (good.length || 1) * 100,
@@ -837,7 +838,7 @@ function drawScan() {
   CURLIST = rows.map(r => r.s);
   tb.innerHTML = rows.slice(0, 400).map(r => { const s = SIG[r.sig], ti = tier(r.v), isNew = r.ob && now - r.ob < 90 * 864e5, sideTxt = r.side === 1 ? 'LONG' : r.side === -1 ? 'SHORT' : ''; return `<tr class="click" data-s="${esc(r.s)}">
     <td><button class="btn sm ghost" data-w="${esc(r.b)}" aria-label="Watchlist">${W.includes(r.b) ? '★' : '☆'}</button></td>
-    <td class="name"><b>${esc(r.b)}</b>${r.tfi ? ' <span class="tag" style="background:rgba(155,107,255,.18);color:#b99bff">Saham/komoditas</span>' : ''}${isNew ? ' <span class="tag y">baru</span>' : ''}${(u => u ? ` <span class="tag r" title="Token unlock ${new Date(u.d).toLocaleDateString('id-ID')}">⚠️ unlock ${Math.max(0, Math.ceil((u.d - Date.now()) / 864e5))} hari</span>` : '')(unlockOf(r.b))}</td>
+    <td class="name"><b>${esc(r.b)}</b>${(c => c ? `<span class="note" style="display:block">${esc(c)}</span>` : '')((SEC_ALL[r.b] || SEC_ALL[r.b.replace(/^1000+|^1M/, '')] || [])[0])}${r.tfi ? ' <span class="tag" style="background:rgba(155,107,255,.18);color:#b99bff">Saham/komoditas</span>' : ''}${isNew ? ' <span class="tag y">baru</span>' : ''}${(u => u ? ` <span class="tag r" title="Token unlock ${new Date(u.d).toLocaleDateString('id-ID')}">⚠️ unlock ${Math.max(0, Math.ceil((u.d - Date.now()) / 864e5))} hari</span>` : '')(unlockOf(r.b))}</td>
     <td class="n">${price(r.p)}</td><td class="n ${cls(r.ch1)}">${pct(r.ch1)}</td><td class="n ${cls(r.ch)}">${pct(r.ch)}</td>
     <td>${stCell(r)}</td>
     <td><span class="tag ${zsCls(r.zs.code)}">${esc(r.zs.txt)}</span>${r.zs.dist != null && !['rej', 'in', 'broken'].includes(r.zs.code) ? `<br><span class="note">${n2(r.zs.dist, 1)} ATR</span>` : ''}</td>
@@ -846,7 +847,7 @@ function drawScan() {
     <td><b>${r.grade !== '–' ? esc(r.grade) + ' ' : ''}${r.score}</b></td>
     <td>${r.t2up == null ? '–' : `<span class="tag ${r.t2up ? 'g' : 'r'}">${r.t2up ? '50 > 200' : '50 < 200'}</span>`}</td>
     <td class="n ${r.pl && r.pl.rr >= 3 ? 'up' : ''}">${r.pl ? n2(r.pl.rr, 1) + (r.pl.proj ? '*' : '') : '–'}</td>
-    <td class="n">${big(r.v)}</td><td><span class="tag ${ti[1]}">${ti[0]}</span></td></tr>`; }).join('');
+    <td class="n">${big(r.v)}</td><td class="n ${r.fr == null ? '' : r.fr >= 0.05 || r.fr < -0.03 ? 'dn' : ''}">${r.fr == null ? '–' : n2(r.fr, 4) + '%'}</td><td><span class="tag ${ti[1]}">${ti[0]}</span></td></tr>`; }).join('');
 }
 $('#scRun').onclick = runScan;
 $('#scSearch').oninput = drawScan;
@@ -921,6 +922,7 @@ async function coinDetail(sym, tf) {
         <div id="cdWhale"></div>
       </div>
     </div>
+    <div class="card" id="cdFut" style="--bar:var(--g3);margin-top:14px"><h2>Data futures · ala CoinGlass</h2><div class="empty">Memuat OI, funding, volume…</div></div>
     <div class="chips" style="margin:14px 0"><a class="btn sm" href="https://www.tradingview.com/chart/?symbol=${DATASRC === 'bybit' ? 'BYBIT' : 'BINANCE'}:${esc(sym)}.P&interval=${tf === '4h' ? 240 : tf === '2h' ? 120 : 60}" target="_blank" rel="noopener">Buka di TradingView</a><a class="btn sm" href="https://www.binance.com/en/futures/${esc(sym)}" target="_blank" rel="noopener">Buka di Binance</a><button class="btn sm" id="cdWatch">${W.includes(r.b) ? '★ Di watchlist' : '☆ Watchlist'}</button><button class="btn sm" id="cdAlert">Pasang alert</button><button class="btn sm" id="cdLog">Catat di jurnal</button></div>
     <p class="note">Hasil baca otomatis dari candle Binance, bisa meleset. Selalu cocokkan dengan chart TradingView sebelum entry. Keputusan tetap di kamu.</p>
     <h3>Kalkulator posisi</h3><div class="form" id="cdCalc" style="margin-top:8px"></div><div id="cdOut" class="list" style="margin-top:10px"></div>`;
@@ -936,8 +938,61 @@ async function coinDetail(sym, tf) {
   $$('#dlgBody [data-tf]').forEach(b => b.onclick = () => coinDetail(sym, b.dataset.tf));
   $('#cdWatch').onclick = () => { toggleWatch(r.b); $('#cdWatch').textContent = W.includes(r.b) ? '★ Di watchlist' : '☆ Watchlist'; drawScan(); };
   $('#cdAlert').onclick = () => alertForm(r.b, sym, a.t1.c, pl);
+  futCard(sym, r.b, k1, tok).catch(e => { const el = $('#cdFut'); if (el) el.innerHTML = '<h2>Data futures</h2><p class="note">Gagal memuat: ' + esc(e.message) + '</p>'; });
   topTrader(sym).then(tt => { const el = $('#cdWhale'); if (el && tt) el.innerHTML = item('Top trader Binance', `${n2(tt.now, 2)} <span class="note">(${n2(tt.lp, 0)}% long)</span>`, `24 jam ${pct(tt.ch, 1)}. ${tt.txt}`); }).catch(() => {});
   $('#cdLog').onclick = () => { const g = n => parseFloat(($('#cdCalc [name=' + n + ']') || {}).value) || null; const e = g('e'), sl = g('sl'); tradeForm({pair: r.b, side: e && sl && sl > e ? 'short' : 'long', rr: calcState.rr ? +calcState.rr.toFixed(2) : null, risk: calcState.risk ? +calcState.risk.toFixed(2) : null, status: 'open', tf: 'H1', setup: a.side === -1 ? 'short' : 'h1', pola: fs.valid ? fs.pattern : '', grade: a.grade === 'A+' ? 'A+' : a.grade === 'B' || a.grade === 'A' ? 'B' : '', note: `Screener: ${fs.pattern || ''} ${fs.flagBars || 0} jam, ${done}/${fs.checks.length} syarat, skor ${a.score}. Entry ${e ? price(e) : '-'} SL ${sl ? price(sl) : '-'} TP ${g('tp') ? price(g('tp')) : '-'}`}); };
+}
+
+// Data futures per koin (mirip kolom CoinGlass): harga, funding, volume, OI, market cap, kategori.
+const MCAP = {};
+async function mcapOf(b) {
+  const s = b.replace(/^1000+|^1M/, '').toLowerCase();
+  if (MCAP[s] && Date.now() - MCAP[s].t < 3600e3) return MCAP[s].d;
+  const l = await getJ(`https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&symbols=${s}`, 3600e3).catch(() => []);
+  const d = (Array.isArray(l) ? l : []).sort((x, y) => (y.market_cap || 0) - (x.market_cap || 0))[0] || null;
+  MCAP[s] = {t: Date.now(), d}; return d;
+}
+function oiRead(pc, oc) {
+  if (pc == null || oc == null) return '';
+  const up = pc >= 0, oup = oc >= 0;
+  if (Math.abs(oc) < 1) return 'OI hampir tidak berubah: belum ada posisi baru yang besar.';
+  if (up && oup) return 'Harga naik + OI naik: posisi LONG baru masuk. Tren naik didukung uang baru.';
+  if (!up && oup) return 'Harga turun + OI naik: posisi SHORT baru masuk. Tekanan jual didukung uang baru.';
+  if (up && !oup) return 'Harga naik + OI turun: short ditutup (short squeeze), bukan pembeli baru. Hati-hati naiknya bisa cepat habis.';
+  return 'Harga turun + OI turun: long ditutup / kena likuidasi. Biasanya tekanan jual mulai habis.';
+}
+async function futCard(sym, b, k1, tok) {
+  const [t, pi, fi, oi, mc] = await Promise.all([
+    tick1(sym).catch(() => null),
+    getJ(`${API}/fapi/v1/premiumIndex?symbol=${sym}`, 60000).catch(() => null),
+    getJ(`${API}/fapi/v1/fundingInfo`, 3600e3).catch(() => []),
+    getJ(`${API}/futures/data/openInterestHist?symbol=${sym}&period=1h&limit=25`, 300000).catch(() => null),
+    mcapOf(b)
+  ]);
+  if (tok !== CD.tok) return;
+  const el = $('#cdFut'); if (!el) return;
+  const v24 = k1.slice(-24).reduce((s, k) => s + k.v, 0), vPrev = k1.slice(-48, -24).reduce((s, k) => s + k.v, 0), vCh = vPrev ? (v24 / vPrev - 1) * 100 : null;
+  const fr = pi ? +pi.lastFundingRate * 100 : null, fh = ((fi || []).find(x => x.symbol === sym) || {}).fundingIntervalHours || 8;
+  let oiNow = null, oi1 = null, oi24 = null;
+  if (oi && oi.length > 1) { const v = oi.map(x => +x.sumOpenInterestValue); oiNow = v[v.length - 1]; oi1 = (oiNow / v[v.length - 2] - 1) * 100; oi24 = (oiNow / v[0] - 1) * 100; }
+  const pc = t ? +t.priceChangePercent : null, price1 = t ? +t.lastPrice : k1[k1.length - 1].c;
+  const cat = (SEC_ALL[b] || SEC_ALL[b.replace(/^1000+|^1M/, '')] || []);
+  const frTxt = fr == null ? '' : fr >= 0.05 ? 'Sangat tinggi: long terlalu ramai, rawan dijatuhkan.' : fr > 0.01 ? 'Positif: long membayar short.' : fr < -0.03 ? 'Sangat negatif: short terlalu ramai, rawan short squeeze.' : fr < 0 ? 'Negatif: short membayar long.' : 'Normal.';
+  const tile = (k, v, n, c) => `<div class="kpi"><span>${k}</span><b class="${c || ''}">${v}</b>${n ? `<small>${n}</small>` : ''}</div>`;
+  el.innerHTML = `<h2>Data futures · ala CoinGlass</h2>
+    <div class="kpis" style="margin:8px 0;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+      ${tile('Harga', price(price1), pc != null ? `<span class="${cls(pc)}">${pct(pc)}</span> 24 jam` : '')}
+      ${tile('Funding rate', fr == null ? '–' : n2(fr, 4) + '%', `tiap ${fh} jam`, fr == null ? '' : fr >= 0.05 || fr < -0.03 ? 'dn' : fr >= 0 ? 'up' : 'dn')}
+      ${tile('Volume 24j', big(t && +t.quoteVolume ? +t.quoteVolume : v24), vCh != null ? `<span class="${cls(vCh)}">${pct(vCh)}</span> vs 24j sebelumnya` : '')}
+      ${tile('Open Interest', oiNow ? big(oiNow) : '–', oi1 != null ? `1j <span class="${cls(oi1)}">${pct(oi1)}</span> · 24j <span class="${cls(oi24)}">${pct(oi24)}</span>` : 'tidak tersedia')}
+      ${tile('Market cap', mc && mc.market_cap ? big(mc.market_cap) : '–', mc && mc.market_cap_rank ? 'Peringkat #' + mc.market_cap_rank : 'CoinGecko')}
+      ${tile('Kategori', `<span style="font-size:17px">${cat.length ? esc(cat.join(' · ')) : 'Lainnya'}</span>`, cat.length ? '' : 'belum ada di daftar sektor')}
+    </div>
+    <div class="list">
+      ${oi24 != null ? `<div class="row" style="gap:10px;padding:6px 0;border-bottom:1px solid var(--line);justify-content:flex-start;text-align:left"><span class="ckic ${pc >= 0 === oi24 >= 0 ? 'g' : 'y'}">i</span><span><b>Baca OI 24 jam:</b> ${oiRead(pc, oi24)}</span></div>` : ''}
+      ${fr != null ? `<div class="row" style="gap:10px;padding:6px 0;border-bottom:1px solid var(--line);justify-content:flex-start;text-align:left"><span class="ckic ${fr >= 0.05 || fr < -0.03 ? 'r' : 'g'}">i</span><span><b>Funding:</b> ${frTxt}</span></div>` : ''}
+      <div class="row" style="gap:10px;padding:6px 0;justify-content:flex-start;text-align:left"><span class="ckic y">i</span><span class="note">Sumber: ${DATASRC === 'bybit' ? 'Bybit Futures (lewat relay)' : 'Binance Futures'} · market cap dari CoinGecko. Likuidasi 24 jam tidak tersedia gratis: <a href="https://www.coinglass.com/currencies/${esc(b.replace(/^1000+/, ''))}" target="_blank" rel="noopener">lihat di CoinGlass</a>.</span></div>
+    </div>`;
 }
 let calcState = {};
 function calcForm(box, out, last, r, pl) {
