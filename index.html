@@ -178,6 +178,32 @@ main,.bar,nav.tabs{max-width:none}
 .meter{position:relative;height:12px;border-radius:8px;background:linear-gradient(90deg,#ff4f6d,#ff8a3d 30%,#ffc145 50%,#9be15d 70%,#22e39a);margin:12px 0 4px}
 .meter i{position:absolute;top:-5px;width:6px;height:22px;border-radius:3px;background:var(--ink);box-shadow:0 0 0 2px var(--card)}
 kbd{display:inline-block;padding:1px 6px;border-radius:5px;border:1px solid var(--line);background:var(--card2);font:600 11px/1.6 ui-monospace,monospace}
+
+/* Jurnal profesional */
+#jTable{border-collapse:separate;border-spacing:0}
+#jTable tr.jmon td{padding:14px 12px 10px;background:linear-gradient(90deg,rgba(34,227,154,.13),transparent 70%);border-top:2px solid var(--up);cursor:pointer}
+#jTable tr.jmon.neg td{background:linear-gradient(90deg,rgba(255,77,109,.14),transparent 70%);border-top-color:var(--dn)}
+#jTable tr.jmon:not(:first-child) td{border-top-width:2px}
+.jmh{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px}
+.jmt{font-size:17px;font-weight:800;min-width:150px}
+.jmc{font-size:13px;color:var(--mute)}.jmc b{color:var(--ink)}.jmc b.up{color:var(--up)}.jmc b.dn{color:var(--dn)}
+.jwr{display:inline-block;width:60px;height:6px;border-radius:9px;background:rgba(255,77,109,.45);vertical-align:middle;margin-left:4px;overflow:hidden}.jwr i{display:block;height:100%;background:var(--up)}
+#jTable tr.jrow td{vertical-align:middle}
+#jTable tr.jrow td:first-child{border-left:3px solid transparent}
+#jTable tr.jrow.g td:first-child{border-left-color:var(--up)}#jTable tr.jrow.r td:first-child{border-left-color:var(--dn)}#jTable tr.jrow.k td:first-child{border-left-color:#16d0e8}
+.jno{font-family:ui-monospace,monospace;color:var(--mute);font-weight:700}
+.jdt{white-space:nowrap}
+.jst{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:800;padding:3px 9px 3px 4px;border-radius:8px;background:var(--card2);color:var(--mute)}
+.jst i{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:6px;font-style:normal;background:rgba(255,255,255,.08)}
+.jst.g{background:rgba(34,227,154,.15);color:var(--up)}.jst.g i{background:var(--up);color:#04120c}
+.jst.r{background:rgba(255,77,109,.15);color:var(--dn)}.jst.r i{background:var(--dn);color:#fff}
+.jst.k{background:rgba(22,208,232,.15);color:#16d0e8}
+.jr{min-width:130px}.jr b{display:inline-block;min-width:58px;text-align:right}
+.rb{display:inline-block;width:64px;height:8px;border-radius:9px;background:var(--card2);position:relative;vertical-align:middle;margin-right:6px}
+.rb span{position:absolute;top:0;height:100%;border-radius:9px}.rb .p{left:50%;background:var(--up)}.rb .m{right:50%;background:var(--dn)}
+.rb::after{content:"";position:absolute;left:50%;top:-2px;width:1px;height:12px;background:var(--line)}
+.jnote{max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:760px){.jnote{white-space:normal}.jmt{min-width:0}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -300,7 +326,7 @@ kbd{display:inline-block;padding:1px 6px;border-radius:5px;border:1px solid var(
     <label class="f">Setup<select id="jSetup"></select></label>
     <label class="f">Cari koin<input id="jSearch" placeholder="mis. BTC"></label>
   </div></div>
-  <div class="card"><div class="scroll"><table class="stack" id="jTable"><thead><tr><th>Tanggal</th><th class="name">Koin</th><th>Posisi</th><th>Status</th><th>TF</th><th class="n">RR</th><th class="n">Risk $</th><th class="n">Net PnL</th><th class="n">R</th><th>Checklist</th><th>Catatan</th></tr></thead><tbody></tbody></table></div><div id="jEmpty" class="empty" hidden>Belum ada trade di filter ini.</div></div>
+  <div class="card"><div class="scroll"><table class="stack" id="jTable"><thead><tr><th>No</th><th>Tanggal</th><th class="name">Koin</th><th>Posisi</th><th>Status</th><th class="n">RR</th><th class="n">Risk</th><th class="n">Net PnL</th><th>Hasil R</th><th>Checklist</th><th>Pola · catatan</th></tr></thead><tbody></tbody></table></div><div id="jEmpty" class="empty" hidden>Belum ada trade di filter ini.</div></div>
 </section>
 
 <!-- PLAYBOOK -->

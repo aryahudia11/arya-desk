@@ -1076,15 +1076,49 @@ function renderJournal() {
   const s = stats(list);
   $('#jSub').textContent = `${list.length} trade · net ${usd(s.net)} · ${sgn(s.totR, 2)}R`;
   $('#jEmpty').hidden = list.length > 0;
-  $('#jTable tbody').innerHTML = list.map(t => { const r = R(t), ck = (t.ck || []).filter(v => v != null), okN = ck.filter(Boolean).length; return `<tr class="click" data-id="${esc(t.id)}">
-    <td>${esc((t.entry || '').slice(0, 10))}</td><td class="name"><b>${esc(t.pair)}</b>${[t.img, t.imgR, t.imgA].filter(Boolean).length ? ` <span class="note" title="foto">📷${[t.img, t.imgR, t.imgA].filter(Boolean).length}</span>` : ''}</td><td>${t.side === 'short' ? '<span class="tag r">Short</span>' : '<span class="tag g">Long</span>'}</td>
-    <td><span class="tag ${t.status === 'win' ? 'g' : t.status === 'loss' ? 'r' : t.status === 'open' ? 'k' : ''}">${esc((t.status || '').toUpperCase())}</span></td><td>${esc(t.tf)}</td>
-    <td class="n">${t.rr ?? '–'}</td><td class="n">${t.risk != null ? n2(t.risk) : '–'}</td><td class="n ${cls(t.net)}">${t.status === 'open' ? '–' : usd(t.net)}</td><td class="n ${cls(r)}">${r == null || t.status === 'open' ? '–' : sgn(r, 2)}</td>
-    <td>${ck.length ? `<span class="tag ${okN === ck.length ? 'g' : 'r'}">${okN}/${ck.length}</span>` : '–'}</td><td style="max-width:300px;overflow:hidden;text-overflow:ellipsis">${polaOf(t) ? `<span class="tag" style="margin-right:6px">${esc(polaOf(t))}</span>` : ''}${esc(t.note)}</td></tr>`; }).join('');
+  // Kelompok per bulan (terbaru di atas), nomor urut 1..n per bulan sesuai urutan waktu.
+  const HARI = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+  const dupKey = t => (t.entry || '') + '|' + (t.exit || ''), dupN = {}; T.forEach(t => { if (t.entry) dupN[dupKey(t)] = (dupN[dupKey(t)] || 0) + 1; });
+  const groups = []; list.forEach(t => { const k = (t.entry || '').slice(0, 7) || 'tanpa'; let g = groups[groups.length - 1]; if (!g || g.k !== k) groups.push(g = {k, items: []}); g.items.push(t); });
+  const allMon = {}; sortT(T).forEach(t => { const k = (t.entry || '').slice(0, 7); (allMon[k] = allMon[k] || []).push(t.id); });
+  const dur = t => { if (!t.entry || !t.exit) return ''; const m = Math.round((new Date(t.exit) - new Date(t.entry)) / 6e4); if (!(m > 0)) return ''; return m >= 1440 ? `${Math.floor(m / 1440)}h ${Math.floor(m % 1440 / 60)}j` : `${Math.floor(m / 60)}j ${m % 60}m`; };
+  const stIc = s => s === 'win' ? ['g', '✓', 'WIN'] : s === 'loss' ? ['r', '✕', 'LOSS'] : s === 'open' ? ['k', '●', 'OPEN'] : ['', '=', 'BEP'];
+  const maxR = 3.5;
+  const COLL = LS.get('jColl', {});
+  $('#jTable tbody').innerHTML = groups.map(g => {
+    const s2 = stats(g.items), [yy, mm] = g.k.split('-'), name = mm ? `${['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'][+mm - 1]} ${yy}` : 'Tanpa tanggal', col = COLL[g.k];
+    const wrBar = s2.wr != null ? `<span class="jwr"><i style="width:${s2.wr}%"></i></span>` : '';
+    const head = `<tr class="jmon ${s2.net >= 0 ? 'pos' : 'neg'}" data-m="${esc(g.k)}"><td colspan="12" data-l="">
+      <div class="jmh"><span class="jmt">${col ? '▸' : '▾'} ${esc(name)}</span>
+      <span class="jmc"><b>${g.items.length}</b> trade</span>
+      <span class="jmc"><span class="up">${s2.w}W</span> · <span class="dn">${s2.l}L</span> · ${s2.b}BEP${s2.open ? ' · ' + s2.open + ' open' : ''}</span>
+      <span class="jmc">WR <b>${s2.wr == null ? '–' : n2(s2.wr, 0) + '%'}</b> ${wrBar}</span>
+      <span class="jmc">Total <b class="${cls(s2.totR)}">${sgn(s2.totR, 2)}R</b></span>
+      <span class="jmc">Net <b class="${cls(s2.net)}">${usd(s2.net)}</b></span>
+      <span class="jmc">Terbaik <b class="up">${usd(s2.best)}</b> · Terburuk <b class="dn">${usd(s2.worst)}</b></span></div></td></tr>`;
+    if (col) return head;
+    return head + g.items.map(t => {
+      const r = R(t), ck = (t.ck || []).filter(v => v != null), okN = ck.filter(Boolean).length, [sc, si, stx] = stIc(t.status);
+      const no = (allMon[g.k] || []).indexOf(t.id) + 1, d = t.entry ? new Date(t.entry) : null, nimg = [t.img, t.imgR, t.imgA].filter(Boolean).length;
+      const dup = t.entry && dupN[dupKey(t)] > 1;
+      const rw = r == null || t.status === 'open' ? 0 : Math.min(Math.abs(r), maxR) / maxR * 50;
+      return `<tr class="click jrow ${sc}" data-id="${esc(t.id)}">
+      <td class="jno">#${pad(no)}</td>
+      <td class="jdt">${d ? `<b>${HARI[d.getDay()]}, ${pad(d.getDate())} ${MON[d.getMonth()].slice(0, 3)}</b><br><span class="note">${pad(d.getHours())}:${pad(d.getMinutes())}${dur(t) ? ' · ' + dur(t) : ''}</span>` : '–'}${dup ? `<br><span class="tag y" title="Tanggal & jam sama persis dengan trade lain, kemungkinan salah salin. Klik untuk edit.">⚠ cek tanggal</span>` : ''}</td>
+      <td class="name"><b>${esc(t.pair)}</b>${nimg ? ` <span class="note" title="foto">📷${nimg}</span>` : ''}<br><span class="note">${esc(t.tf || '')}${t.grade ? ' · ' + esc(t.grade) : ''}</span></td>
+      <td>${t.side === 'short' ? '<span class="tag r">▼ Short</span>' : '<span class="tag g">▲ Long</span>'}</td>
+      <td><span class="jst ${sc}"><i>${si}</i>${stx}</span></td>
+      <td class="n">${t.rr != null ? '1 : ' + n2(+t.rr, 1) : '–'}</td>
+      <td class="n">${t.risk != null ? usd(t.risk) : '–'}</td>
+      <td class="n ${cls(t.net)}"><b>${t.status === 'open' ? '–' : usd(t.net)}</b>${t.fee ? `<br><span class="note">fee ${usd(t.fee)}</span>` : ''}</td>
+      <td class="jr"><div class="rb"><span class="${r >= 0 ? 'p' : 'm'}" style="width:${rw}%"></span></div><b class="${cls(r)}">${r == null || t.status === 'open' ? '–' : sgn(r, 2) + 'R'}</b></td>
+      <td>${ck.length ? `<span class="tag ${okN === ck.length ? 'g' : 'r'}">${okN}/${ck.length}</span>` : '<span class="note">–</span>'}</td>
+      <td class="jnote">${polaOf(t) ? `<span class="tag" style="margin-right:6px">${esc(polaOf(t))}</span>` : ''}<span class="note">${esc(t.note || '')}</span></td></tr>`; }).join('');
+  }).join('');
 }
 ['#jYear', '#jMonth', '#jStatus', '#jSetup'].forEach(id => $(id).onchange = renderJournal);
 $('#jSearch').oninput = renderJournal;
-$('#jTable').onclick = e => { const tr = e.target.closest('tr[data-id]'); if (tr) tradeForm(T.find(t => t.id === tr.dataset.id)); };
+$('#jTable').onclick = e => { const h = e.target.closest('tr.jmon'); if (h) { const c = LS.get('jColl', {}); c[h.dataset.m] = !c[h.dataset.m]; LS.set('jColl', c); return renderJournal(); } const tr = e.target.closest('tr[data-id]'); if (tr) tradeForm(T.find(t => t.id === tr.dataset.id)); };
 $('#jAdd').onclick = () => tradeForm({});
 function tradeForm(t0) {
   const t = Object.assign({id: '', status: 'open', side: 'long', ex: 'Binance', strat: 'Trend Continue', tf: 'H4', grade: 'A+', ck: [], entry: '', exit: ''}, t0);
