@@ -87,7 +87,7 @@ async function pull(silent) {
   setSync('Mengambil…');
   try {
     const j = await api('list');
-    if (Array.isArray(j.trades) && j.trades.length) T = j.trades;
+    if (Array.isArray(j.trades) && j.trades.length) { T = j.trades; setTimeout(fixDates, 0); }
     if (j.meta) {
       const m = j.meta;
       if (m.settings) S = Object.assign({}, S, m.settings, {url: S.url, key: S.key});
@@ -103,6 +103,22 @@ async function pull(silent) {
   } catch (e) { setSync('Gagal sinkron', 'err'); if (!silent) toast('Gagal: ' + e.message); }
 }
 const saveTrade = t => { const i = T.findIndex(x => x.id === t.id); if (i >= 0) T[i] = t; else T.push(t); saveLocal(); queue({action: 'upsert', payload: {trade: t}}); };
+
+// Perbaikan tanggal sesuai Binance Position History (30 Des 2026). Hanya diterapkan kalau tanggal lama masih sama.
+const DATEFIX = [
+  ['t26-095', '2026-10-10T08:42', '2026-10-10T23:58', '2026-10-11T23:57'], ['t26-096', '2026-10-10T15:00', '2026-10-10T16:57', '2026-10-12T19:55'],
+  ['t26-097', '2026-10-13T20:56', '2026-10-13T20:56', '2026-10-13T21:41'], ['t26-104', '2026-10-21T21:24', '2026-10-21T21:24', '2026-10-22T06:01'],
+  ['t26-108', '2026-10-25T19:00', '2026-10-25T19:05', '2026-10-25T22:38'], ['t26-109', '2026-10-26T09:27', '2026-10-26T09:27', '2026-10-26T20:20'],
+  ['t26-115', '2026-10-31T23:00', '2026-11-01T05:07', '2026-11-01T21:24'], ['t26-117', '2026-11-17T19:07', '2026-11-17T19:07', '2026-11-19T10:40'],
+  ['t26-118', '2026-11-27T07:07', '2026-11-27T07:05', '2026-11-28T02:17'], ['t26-120', '2026-12-02T05:40', '2026-12-02T05:40', '2026-12-02T13:20'],
+  ['t26-128', '2026-12-17T22:20', '2026-12-17T22:20', '2026-12-18T14:43'], ['t26-130', '2026-12-09T11:06', '2026-12-19T20:11', '2026-12-20T05:20'],
+  ['t26-134', '2026-12-09T11:06', '2026-12-25T17:19', '2026-12-25T17:44'], ['t26-135', '2026-12-09T11:06', '2026-12-25T17:59', '2026-12-25T22:29']];
+function fixDates() {
+  let n = 0;
+  DATEFIX.forEach(([id, oldE, e, x]) => { const t = T.find(z => z.id === id); if (!t || (t.entry || '').slice(0, 16) !== oldE) return; if (t.entry === e && t.exit === x) return; saveTrade(Object.assign({}, t, {entry: e, exit: x, updated: new Date().toISOString()})); n++; });
+  if (n) { toast(`${n} tanggal trade diperbaiki sesuai riwayat Binance`); try { route(); } catch (e) {} }
+  return n;
+}
 const delTrade = id => { T = T.filter(x => x.id !== id); saveLocal(); queue({action: 'delete', payload: {id}}); };
 const saveMeta = () => { saveLocal(); clearTimeout(saveMeta.t); saveMeta.t = setTimeout(() => queue({action: 'meta', payload: {meta: metaObj()}}), 800); };
 
@@ -1394,6 +1410,7 @@ $('#cImport').onchange = async e => {
 
 /* ---------- start ---------- */
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+fixDates();
 route();
 loadBTC().then(() => { LS.set('lastM', Date.now()); updTick(); }).catch(() => {}); loadFNG(); loadDom();
 setInterval(autoTick, 20000); setInterval(updLines, 30000);
