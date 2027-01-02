@@ -210,6 +210,9 @@ kbd{display:inline-block;padding:1px 6px;border-radius:5px;border:1px solid var(
 .mdl .b span{font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}.mdl .b b{display:block;font-size:24px;margin:4px 0}.mdl .b small{color:var(--mute)}
 .mdl .eq{font-size:20px;color:var(--mute);align-self:center;text-align:center}
 #depT td,#depT th{padding:7px 8px}
+
+#cpT tr.now td{background:rgba(22,208,232,.08)}#cpT tr.fut td{opacity:.62}#cpT tr.yr td{background:var(--card2);font-weight:800;padding:8px}
+#cpT td,#cpT th{white-space:nowrap;padding:8px 10px}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -226,6 +229,7 @@ kbd{display:inline-block;padding:1px 6px;border-radius:5px;border:1px solid var(
     <a href="#sektor"><span class="ic" aria-hidden="true">🧩</span>Sektor</a>
     <a href="#screener"><span class="ic" aria-hidden="true">🎯</span>Screener</a>
     <a href="#jurnal"><span class="ic" aria-hidden="true">📒</span>Jurnal</a>
+    <a href="#compounding"><span class="ic" aria-hidden="true">📈</span>Compounding</a>
     <a href="#playbook"><span class="ic" aria-hidden="true">📘</span>Playbook</a>
     <a href="#rutinitas"><span class="ic" aria-hidden="true">⏰</span>Rutinitas</a>
     <a href="#pengaturan"><span class="ic" aria-hidden="true">⚙️</span>Pengaturan</a>
@@ -253,6 +257,17 @@ kbd{display:inline-block;padding:1px 6px;border-radius:5px;border:1px solid var(
     <div class="card"><div class="row"><h2>Skor trader</h2><b id="tsVal" style="font-size:28px"></b></div><p class="note">Gabungan win rate, profit factor, drawdown, rasio win/loss, konsistensi bulanan dan kemampuan pulih.</p><div class="grid g2" style="gap:8px;align-items:center"><svg id="radar" viewBox="0 0 260 230" width="100%" height="230" role="img" aria-label="Skor trader"></svg><div id="tsList" class="list"></div></div></div>
     <div class="card"><div class="row"><h2>Target compounding</h2><span class="note" id="fcNote"></span></div><svg id="fcChart" width="100%" height="220" role="img" aria-label="Target versus aktual"></svg><p class="note" id="fcText"></p></div>
   </div>
+</section>
+
+<section class="view" id="v-compounding">
+  <div class="head">
+    <div><h1>Compounding</h1><p>Top up rutin + profit digulung. Target vs hasil nyata, bulan per bulan.</p></div>
+    <span class="sp"></span><button class="btn" id="cpSet">⚙️ Atur rencana</button>
+  </div>
+  <div class="kpis" id="cpKpis"></div>
+  <div class="card" style="--bar:var(--g1)"><div class="row"><h2>Target vs aktual</h2><span class="note" id="cpChNote"></span></div><svg id="cpCh" width="100%" height="260" role="img" aria-label="Target versus aktual"></svg></div>
+  <div class="card" style="--bar:var(--g3);margin-top:16px"><div class="row"><h2>Tabel bulanan</h2><span class="note">Top up aktual diambil dari daftar deposit · PnL dari jurnal</span></div><div style="overflow-x:auto"><table class="stack" id="cpT"></table></div></div>
+  <div class="card" style="--bar:var(--g5);margin-top:16px" id="cpRule"></div>
 </section>
 
 <!-- MARKET -->

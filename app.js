@@ -15,7 +15,7 @@ const DAYS = ['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];
 const CK = ['Pola rapi (flag/wedge/triangle) di H4','H4 sudah close, entry setelah close','Breakout valid di H4 (engulfing)','EMA 50 di atas EMA 200 (H2)','SL di bawah swing/ekor terakhir','Entry di body kotak / zona SnR','RR minimal 3 (dihitung dengan angka)','BTC searah dengan posisi','Bukan H-1 / hari H berita besar','SL lewat Position TP/SL, sisa order dibatalkan'];
 
 /* ---------- state ---------- */
-const DEF = {cap: 793, risk: 1, fee: 0.35, target: 3, start: 793, idr: 18000, url: '', key: '', theme: '', autoM: 5, autoS: 1, relay: '', bal: 1082.87, balAt: '2027-01-02', dep: [{d: '2025-09-07', usd: 1000, idr: null, note: 'Deposit awal belajar trading (tanggal perkiraan, ubah kalau beda)'}, {d: '2026-10-01', usd: 277.75, idr: 5000000, note: 'BCA → Indodax → Binance'}, {d: '2026-11-01', usd: 275.23, idr: 5000000, note: 'BCA → Indodax → Binance'}]};
+const DEF = {cap: 793, risk: 1, fee: 0.35, target: 3, start: 793, idr: 18000, url: '', key: '', theme: '', autoM: 5, autoS: 1, relay: '', cp: {start: '2027-01', eq0: 1082.87, topIdr: 5000000, topFrom: '2027-07', ret: 3, risk: 1, months: 36}, bal: 1082.87, balAt: '2027-01-02', dep: [{d: '2025-09-07', usd: 1000, idr: null, note: 'Deposit awal belajar trading (tanggal perkiraan, ubah kalau beda)'}, {d: '2026-10-01', usd: 277.75, idr: 5000000, note: 'BCA → Indodax → Binance'}, {d: '2026-11-01', usd: 275.23, idr: 5000000, note: 'BCA → Indodax → Binance'}]};
 let S = Object.assign({}, DEF, LS.get('settings', {}));
 if (S.relay && /^https:\/\//.test(S.relay)) API = S.relay.replace(/\/+$/, '');
 let T = LS.get('trades', null);
@@ -279,15 +279,90 @@ function metrics(k) {
 }
 const trendOf = m => !m ? 'Data kurang' : (m.up && m.c > m.e50) ? 'Naik' : (!m.up && m.c < m.e50) ? 'Turun' : 'Transisi';
 
+
+/* ---------- compounding ---------- */
+const addM = (ym, n) => { const [y, m] = ym.split('-').map(Number), d = new Date(y, m - 1 + n, 1); return d.getFullYear() + '-' + pad(d.getMonth() + 1); };
+const MONF = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+const ymTxt = ym => { const [y, m] = ym.split('-'); return MON[+m - 1] + ' ' + y; };
+function cpRows() {
+  const c = Object.assign({start: '2027-01', eq0: 1082.87, topIdr: 5000000, topFrom: '2027-07', ret: 3, risk: 1, months: 36}, S.cp || {});
+  const kurs = +S.idr || 18000, topUsd = c.topIdr / kurs, nowM = localDay().slice(0, 7);
+  const depIn = ym => (S.dep || []).filter(x => (x.d || '').slice(0, 7) === ym).reduce((s, x) => s + (+x.usd || 0), 0);
+  const pnlIn = ym => T.filter(t => t.status !== 'open' && !/bukan binance/i.test(t.ex || '') && ((t.exit || t.entry || '').slice(0, 7) === ym)).reduce((s, t) => s + (+t.net || 0), 0);
+  const nIn = ym => T.filter(t => t.status !== 'open' && ((t.exit || t.entry || '').slice(0, 7) === ym)).length;
+  let tE = c.eq0, aE = c.eq0; const rows = [];
+  for (let i = 0; i < c.months; i++) {
+    const ym = addM(c.start, i), topP = ym >= c.topFrom ? topUsd : 0;
+    const tB = tE + topP, tEnd = tB * (1 + c.ret / 100);
+    const past = ym <= nowM, r = {i: i + 1, ym, topP, tStart: tE, tB, tEnd, now: ym === nowM, past};
+    if (past) { const topA = depIn(ym), aB = aE + topA, pnl = pnlIn(ym); Object.assign(r, {aStart: aE, topA, aB, pnl, ret: aB ? pnl / aB * 100 : 0, aEnd: aB + pnl, risk: aB * c.risk / 100, n: nIn(ym)}); aE = r.aEnd; }
+    rows.push(r); tE = tEnd;
+  }
+  return {c, rows, topUsd, kurs};
+}
+const curEq = () => { const {rows, c} = cpRows(); const p = rows.filter(r => r.past); return p.length ? p[p.length - 1].aB : (S.bal || c.eq0); };
+function renderCompound() {
+  const {c, rows, topUsd, kurs} = cpRows(), past = rows.filter(r => r.past), last = past[past.length - 1], nowR = rows.find(r => r.now);
+  const topTot = past.reduce((s, r) => s + r.topA, 0), pnlTot = past.reduce((s, r) => s + r.pnl, 0);
+  const eqNow = last ? last.aEnd : c.eq0, tgtNow = last ? last.tEnd : c.eq0, gap = eqNow - tgtNow;
+  const kpi = (k, v, n, cl) => `<div class="kpi"><span>${k}</span><b class="${cl || ''}">${v}</b>${n ? `<small>${n}</small>` : ''}</div>`;
+  $('#cpKpis').innerHTML = kpi('Modal awal', usd(c.eq0), 'mulai ' + ymTxt(c.start))
+    + kpi('Total top up', usd(topTot), `${past.filter(r => r.topA).length}× · rencana ${idr(c.topIdr)}/bln mulai ${ymTxt(c.topFrom)}`)
+    + kpi('Profit trading', usd(pnlTot), past.length ? `${past.reduce((s, r) => s + r.n, 0)} trade sejak ${ymTxt(c.start)}` : 'belum ada', cls(pnlTot))
+    + kpi('Equity sekarang', usd(eqNow), `modal + top up + profit`)
+    + (nowR && nowR.past ? kpi('Target bulan ini', '+' + usd(nowR.tB * c.ret / 100), `profit bulan ini <span class="${cls(nowR.pnl)}">${usd(nowR.pnl)}</span> (${n2(nowR.pnl / (nowR.tB * c.ret / 100 || 1) * 100, 0)}% tercapai)`) : kpi('Target equity', usd(tgtNow), `selisih <span class="${cls(gap)}">${usd(gap)}</span>`))
+    + kpi('Risk per trade', usd(nowR ? nowR.risk : eqNow * c.risk / 100), `${n2(c.risk, 1)}% × equity awal bulan`);
+  // grafik
+  const svg = $('#cpCh'), w = svg.clientWidth || 800, hh = 260, p = 56, n = rows.length;
+  const tg = [c.eq0].concat(rows.map(r => r.tEnd)), ac = [c.eq0].concat(rows.map(r => r.past ? r.aEnd : null)), md = [c.eq0].concat(rows.map((r, i) => rows.slice(0, i + 1).reduce((s, x) => s + (x.past ? x.topA : x.topP), 0) + c.eq0));
+  const vals = tg.concat(ac.filter(v => v != null)), mx = Math.max(...vals), mn = 0;
+  const sx = i => p + i / n * (w - p - 16), sy = v => hh - 26 - (v - mn) / ((mx - mn) || 1) * (hh - 46);
+  const ln = (a, col, dash, wd) => { const pts = a.map((v, i) => v == null ? null : sx(i).toFixed(1) + ',' + sy(v).toFixed(1)).filter(Boolean); return pts.length > 1 ? `<polyline points="${pts.join(' ')}" fill="none" stroke="${col}" stroke-width="${wd || 2.2}" ${dash ? 'stroke-dasharray="6 5"' : ''}/>` : ''; };
+  let g = ''; for (let q = 0; q <= 4; q++) { const v = mx * q / 4; g += `<line x1="${p}" x2="${w - 16}" y1="${sy(v)}" y2="${sy(v)}" stroke="var(--line)" stroke-width=".6"/><text x="4" y="${sy(v) + 4}">${usd(v, 0)}</text>`; }
+  rows.forEach((r, i) => { if (r.ym.endsWith('-01') || i === 0) g += `<text x="${sx(i + 1)}" y="${hh - 6}" text-anchor="middle">${ymTxt(r.ym)}</text>`; });
+  svg.innerHTML = g + ln(md, '#f7b955', 1, 1.6) + ln(tg, 'var(--mute)', 1) + ln(ac, 'var(--up)', 0, 3);
+  $('#cpChNote').innerHTML = `<span style="color:var(--mute)">┅ target ${n2(c.ret, 1)}%/bln</span> · <span style="color:var(--up)">━ aktual</span> · <span style="color:#f7b955">┅ uang yang disetor</span> · akhir rencana ${usd(rows[rows.length - 1].tEnd, 0)}`;
+  // tabel
+  let yr = '';
+  $('#cpT').innerHTML = `<thead><tr><th>No</th><th>Bulan</th><th class="n">Equity awal</th><th class="n">Top up</th><th class="n">Modal trading</th><th class="n">Risk/trade</th><th class="n">PnL</th><th class="n">Return</th><th class="n">Equity akhir</th><th class="n">Target</th><th class="n">Selisih</th></tr></thead><tbody>` + rows.map(r => {
+    let pre = ''; const y = r.ym.slice(0, 4); if (y !== yr) { yr = y; pre = `<tr class="yr"><td colspan="11" data-l="">${y}</td></tr>`; }
+    if (!r.past) return pre + `<tr class="fut"><td>${r.i}</td><td>${ymTxt(r.ym)}</td><td class="n">${usd(r.tStart)}</td><td class="n">${r.topP ? usd(r.topP) : '–'}</td><td class="n">${usd(r.tB)}</td><td class="n">${usd(r.tB * c.risk / 100)}</td><td class="n note">+${usd(r.tB * c.ret / 100)}</td><td class="n note">${n2(c.ret, 1)}%</td><td class="n">–</td><td class="n"><b>${usd(r.tEnd)}</b></td><td class="n">–</td></tr>`;
+    const d = r.aEnd - r.tEnd;
+    return pre + `<tr class="${r.now ? 'now' : ''}"><td>${r.i}</td><td><b>${ymTxt(r.ym)}</b>${r.now ? ' <span class="tag k">berjalan</span>' : ''}</td><td class="n">${usd(r.aStart)}</td><td class="n">${r.topA ? `<b>${usd(r.topA)}</b>` : r.topP ? '<span class="dn">belum</span>' : '–'}</td><td class="n">${usd(r.aB)}</td><td class="n"><b>${usd(r.risk)}</b></td><td class="n ${cls(r.pnl)}"><b>${usd(r.pnl)}</b><br><span class="note">${r.n} trade</span></td><td class="n ${cls(r.ret)}">${sgn(r.ret, 1)}%</td><td class="n"><b>${usd(r.aEnd)}</b></td><td class="n">${usd(r.tEnd)}</td><td class="n ${r.now ? '' : cls(d)}">${r.now ? `<span class="note">${n2(r.pnl / (r.tB * c.ret / 100 || 1) * 100, 0)}% dari target</span>` : usd(d)}</td></tr>`;
+  }).join('') + '</tbody>';
+  $('#cpRule').innerHTML = `<h2>Aturan tetap (metode baku)</h2><div class="list" style="margin-top:8px">
+    <div class="row" style="justify-content:flex-start;gap:10px"><span class="ckic g">1</span><span>Risk per trade <b>${n2(c.risk, 1)}%</b> dari modal trading awal bulan. Bulan ini: <b>${usd(nowR ? nowR.risk : eqNow * c.risk / 100)}</b>. Top up dan profit otomatis menaikkan risk bulan berikutnya, rugi otomatis menurunkannya.</span></div>
+    <div class="row" style="justify-content:flex-start;gap:10px"><span class="ckic g">2</span><span>Setup tetap sama: 2HH+2HL, flag 18–36 jam di zona flip, entry setelah break + candle close, <b>RR ≥ 3</b>, searah BTC.</span></div>
+    <div class="row" style="justify-content:flex-start;gap:10px"><span class="ckic g">3</span><span>Batas: maks 3 trade/hari, −2R/hari, −5R/minggu, 3 loss beruntun = istirahat. Tidak order saat H-1 & hari H CPI/FOMC.</span></div>
+    <div class="row" style="justify-content:flex-start;gap:10px"><span class="ckic y">4</span><span>Top up: setiap setor, catat di <b>Dashboard → Modal & saldo → Ubah deposit</b> (cukup isi tanggal & Rupiah). Tabel ini langsung ikut berubah.</span></div>
+    <div class="row" style="justify-content:flex-start;gap:10px"><span class="ckic y">5</span><span>Profit <b>tidak ditarik</b> selama masa uji: semua digulung supaya efek compounding terlihat.</span></div></div>`;
+  $('#cpSet').onclick = cpForm;
+}
+function cpForm() {
+  const c = Object.assign({}, cpRows().c);
+  openDlg('Atur rencana compounding', `<form id="cpF"><div class="form">
+    <label class="f">Mulai uji (bulan)<input type="month" name="start" value="${esc(c.start)}"></label>
+    <label class="f">Modal awal (USD)<input type="number" step="0.01" name="eq0" value="${c.eq0}"></label>
+    <label class="f">Top up per bulan (Rp)<input type="number" name="topIdr" value="${c.topIdr}"></label>
+    <label class="f">Top up mulai (bulan)<input type="month" name="topFrom" value="${esc(c.topFrom)}"></label>
+    <label class="f">Target return per bulan (%)<input type="number" step="0.1" name="ret" value="${c.ret}"></label>
+    <label class="f">Risk per trade (%)<input type="number" step="0.1" name="risk" value="${c.risk}"></label>
+    <label class="f">Lama rencana (bulan)<input type="number" name="months" value="${c.months}"></label>
+    <label class="f">Kurs USD (Rp)<input type="number" name="idr" value="${S.idr || 18000}"></label></div>
+    <div class="chips" style="margin-top:12px"><button class="btn pri" type="submit">Simpan</button><button class="btn" type="button" id="cpC">Batal</button></div></form>`);
+  $('#cpC').onclick = () => dlg.close();
+  $('#cpF').onsubmit = e => { e.preventDefault(); const f = e.target.elements; S.cp = {start: f.start.value, eq0: +f.eq0.value, topIdr: +f.topIdr.value, topFrom: f.topFrom.value, ret: +f.ret.value, risk: +f.risk.value, months: Math.max(1, Math.min(120, +f.months.value))}; S.idr = +f.idr.value || 18000; saveMeta(); dlg.close(); toast('Rencana disimpan'); renderCompound(); };
+}
+
 /* ---------- router ---------- */
-const VIEWS = ['dashboard', 'market', 'sektor', 'screener', 'jurnal', 'playbook', 'rutinitas', 'pengaturan'];
+const VIEWS = ['dashboard', 'market', 'sektor', 'screener', 'jurnal', 'compounding', 'playbook', 'rutinitas', 'pengaturan'];
 let cur = '';
 function route() {
   const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'dashboard';
   cur = v;
   $$('section.view').forEach(s => s.classList.toggle('on', s.id === 'v-' + v));
   $$('#tabs a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + v));
-  ({dashboard: renderDash, market: renderMarket, sektor: renderSector, screener: renderScreener, jurnal: renderJournal, playbook: renderPlaybook, rutinitas: renderRoutine, pengaturan: renderSettings})[v]();
+  ({dashboard: renderDash, market: renderMarket, sektor: renderSector, screener: renderScreener, jurnal: renderJournal, compounding: renderCompound, playbook: renderPlaybook, rutinitas: renderRoutine, pengaturan: renderSettings})[v]();
   window.scrollTo(0, 0);
   updTick();
 }
@@ -1279,7 +1354,7 @@ function tradeForm(t0) {
     <label class="f">Setup (playbook)<select name="setup">${opt(PB.map(p => [p.id, p.name]), setupOf(t))}</select></label>
     <label class="f">Strategi<input name="strat" value="${esc(t.strat || '')}"></label>
     <label class="f">Exchange<input name="ex" value="${esc(t.ex || '')}"></label>
-    <label class="f">Risk (USD, 1R)<input name="risk" type="number" step="0.01" value="${t.risk ?? (S.cap * S.risk / 100).toFixed(2)}"></label>
+    <label class="f">Risk (USD, 1R)<input name="risk" type="number" step="0.01" value="${t.risk ?? (curEq() * ((S.cp && S.cp.risk) || S.risk) / 100).toFixed(2)}"></label>
     <label class="f">RR rencana<input name="rr" type="number" step="0.01" value="${t.rr ?? ''}"></label>
     <label class="f">Leverage<input name="lev" value="${esc(t.lev || '')}" placeholder="mis. 20x"></label>
     <label class="f">Gross PnL (USD)<input name="gross" type="number" step="0.01" value="${t.gross ?? ''}"></label>
