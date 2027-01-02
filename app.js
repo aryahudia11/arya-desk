@@ -15,7 +15,7 @@ const DAYS = ['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];
 const CK = ['Pola rapi (flag/wedge/triangle) di H4','H4 sudah close, entry setelah close','Breakout valid di H4 (engulfing)','EMA 50 di atas EMA 200 (H2)','SL di bawah swing/ekor terakhir','Entry di body kotak / zona SnR','RR minimal 3 (dihitung dengan angka)','BTC searah dengan posisi','Bukan H-1 / hari H berita besar','SL lewat Position TP/SL, sisa order dibatalkan'];
 
 /* ---------- state ---------- */
-const DEF = {cap: 793, risk: 1, fee: 0.35, target: 3, start: 793, idr: 18000, url: '', key: '', theme: '', autoM: 5, autoS: 1, relay: '', cp: {start: '2027-01', eq0: 1082.87, topIdr: 5000000, topFrom: '2027-07', ret: 3, risk: 1, months: 36}, bal: 1082.87, balAt: '2027-01-02', dep: [{d: '2025-09-07', usd: 1000, idr: null, note: 'Deposit awal belajar trading (tanggal perkiraan, ubah kalau beda)'}, {d: '2026-10-01', usd: 277.75, idr: 5000000, note: 'BCA → Indodax → Binance'}, {d: '2026-11-01', usd: 275.23, idr: 5000000, note: 'BCA → Indodax → Binance'}]};
+const DEF = {cap: 793, risk: 1, fee: 0.35, target: 3, start: 793, idr: 18000, url: '', key: '', theme: '', autoM: 5, autoS: 1, relay: '', cp: {start: '2027-01', eq0: 1051.18, topIdr: 5000000, topFrom: '2027-07', ret: 3, risk: 1, months: 36}, bal: 1082.87, balAt: '2027-01-02', dep: [{d: '2025-09-07', usd: 1000, idr: null, note: 'Deposit awal belajar trading (tanggal perkiraan, ubah kalau beda)'}, {d: '2026-10-01', usd: 277.75, idr: 5000000, note: 'BCA → Indodax → Binance'}, {d: '2026-11-01', usd: 275.23, idr: 5000000, note: 'BCA → Indodax → Binance'}]};
 let S = Object.assign({}, DEF, LS.get('settings', {}));
 if (S.relay && /^https:\/\//.test(S.relay)) API = S.relay.replace(/\/+$/, '');
 let T = LS.get('trades', null);
@@ -285,7 +285,7 @@ const addM = (ym, n) => { const [y, m] = ym.split('-').map(Number), d = new Date
 const MONF = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 const ymTxt = ym => { const [y, m] = ym.split('-'); return MON[+m - 1] + ' ' + y; };
 function cpRows() {
-  const c = Object.assign({start: '2027-01', eq0: 1082.87, topIdr: 5000000, topFrom: '2027-07', ret: 3, risk: 1, months: 36}, S.cp || {});
+  const c = Object.assign({start: '2027-01', eq0: 1051.18, topIdr: 5000000, topFrom: '2027-07', ret: 3, risk: 1, months: 36}, S.cp || {});
   const kurs = +S.idr || 18000, topUsd = c.topIdr / kurs, nowM = localDay().slice(0, 7);
   const depIn = ym => (S.dep || []).filter(x => (x.d || '').slice(0, 7) === ym).reduce((s, x) => s + (+x.usd || 0), 0);
   const pnlIn = ym => T.filter(t => t.status !== 'open' && !/bukan binance/i.test(t.ex || '') && ((t.exit || t.entry || '').slice(0, 7) === ym)).reduce((s, t) => s + (+t.net || 0), 0);
@@ -1614,6 +1614,7 @@ $('#cImport').onchange = async e => {
 /* ---------- start ---------- */
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 fixDates(); applyOrd(); applyPx();
+if (S.cp && S.cp.eq0 === 1082.87) { S.cp.eq0 = 1051.18; saveMeta(); } // modal futures saja (tanpa koin Spot)
 route();
 loadBTC().then(() => { LS.set('lastM', Date.now()); updTick(); }).catch(() => {}); loadFNG(); loadDom();
 setInterval(autoTick, 20000); setInterval(updLines, 30000);
