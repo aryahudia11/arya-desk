@@ -204,6 +204,12 @@ kbd{display:inline-block;padding:1px 6px;border-radius:5px;border:1px solid var(
 .rb::after{content:"";position:absolute;left:50%;top:-2px;width:1px;height:12px;background:var(--line)}
 .jnote{max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media (max-width:760px){.jnote{white-space:normal}.jmt{min-width:0}}
+
+.mdl{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin:10px 0 14px}
+.mdl .b{padding:14px;border-radius:14px;background:var(--card2);border:1px solid var(--line)}
+.mdl .b span{font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}.mdl .b b{display:block;font-size:24px;margin:4px 0}.mdl .b small{color:var(--mute)}
+.mdl .eq{font-size:20px;color:var(--mute);align-self:center;text-align:center}
+#depT td,#depT th{padding:7px 8px}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -237,6 +243,7 @@ kbd{display:inline-block;padding:1px 6px;border-radius:5px;border:1px solid var(
     <select id="dMonth" aria-label="Bulan" style="width:auto"></select>
   </div>
   <div class="kpis" id="dKpis"></div>
+  <div class="card" id="modalCard" style="--bar:var(--g2);margin-bottom:16px"></div>
   <div class="grid g2">
     <div class="card"><div class="row"><h2>Kurva equity</h2><span class="note" id="eqNote"></span></div><svg id="eqChart" width="100%" height="240" role="img" aria-label="Kurva equity"></svg></div>
     <div class="card"><div class="row"><h2>PnL per bulan</h2><span class="note">USD bersih</span></div><div id="monthBars" class="list" style="margin-top:10px"></div></div>

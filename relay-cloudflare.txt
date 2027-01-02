@@ -60,22 +60,22 @@ async function instruments() {
   }
   return out.filter(s => s.quoteCoin === 'USDT' && s.contractType === 'LinearPerpetual' && s.status === 'Trading');
 }
-async function klines(symbol, interval, limit) {
+async function klines(symbol, interval, limit, end) {
   const iv = IV[interval] || '60', ms = MS[iv];
-  const r = await by(`/v5/market/kline?category=linear&symbol=${symbol}&interval=${iv}&limit=${Math.min(+limit || 500, 1000)}`, 20);
+  const r = await by(`/v5/market/kline?category=linear&symbol=${symbol}&interval=${iv}&limit=${Math.min(+limit || 500, 1000)}${end ? '&end=' + end : ''}`, end ? 3600 : 20);
   return r.list.slice().reverse().map(k => [+k[0], k[1], k[2], k[3], k[4], k[5], +k[0] + ms - 1, k[6], 0, '0', '0', '0']);
 }
 
 // Cadangan: OKX USDT Perpetual (SWAP), diubah ke format Binance.
 const OKX = 'https://www.okx.com';
 const OBAR = {'15m': '15m', '30m': '30m', '1h': '1H', '2h': '2H', '4h': '4H', '1d': '1Dutc', '1w': '1Wutc'};
-async function okxKlines(symbol, interval, limit) {
+async function okxKlines(symbol, interval, limit, end) {
   const mm = symbol.match(/^(1000+)(.+)USDT$/), f = mm ? +mm[1] : 1, inst = (mm ? mm[2] : symbol.replace(/USDT$/, '')) + '-USDT-SWAP', bar = OBAR[interval] || '1H', want = Math.min(+limit || 300, 1000);
-  let out = [], after = '';
-  for (let i = 0; i < 5 && out.length < want; i++) {
+  let out = [], after = end ? String(+end + 1) : '';
+  for (let i = 0; i < (end ? 10 : 5) && out.length < want; i++) {
     let j, last = '';
     for (let a = 0; a < 5; a++) {
-      const r = await fetch(`${OKX}/api/v5/market/candles?instId=${inst}&bar=${bar}&limit=300${after ? '&after=' + after : ''}`, {cf: {cacheTtl: 20, cacheEverything: true}});
+      const r = await fetch(`${OKX}/api/v5/market/${end ? 'history-candles' : 'candles'}?instId=${inst}&bar=${bar}&limit=${end ? 100 : 300}${after ? '&after=' + after : ''}`, {cf: {cacheTtl: 20, cacheEverything: true}});
       try { j = JSON.parse(await r.text()); } catch (e) { j = null; last = 'OKX HTTP ' + r.status; }
       if (j && j.code === '0') break;
       if (j) last = 'OKX: ' + (j.msg || j.code);
@@ -105,8 +105,8 @@ export default {
         const l = await instruments();
         return json(l.map(s => ({symbol: s.symbol, fundingIntervalHours: (+s.fundingInterval || 480) / 60})));
       }
-      if (p === '/okx/klines') return json(await okxKlines(sym, q.get('interval'), q.get('limit')));
-      if (p === '/fapi/v1/klines') return json(await klines(sym, q.get('interval'), q.get('limit')));
+      if (p === '/okx/klines') return json(await okxKlines(sym, q.get('interval'), q.get('limit'), q.get('endTime')));
+      if (p === '/fapi/v1/klines') return json(await klines(sym, q.get('interval'), q.get('limit'), q.get('endTime')));
       if (p === '/fapi/v1/ticker/24hr' || p === '/fapi/v1/premiumIndex' || p === '/fapi/v1/ticker/price') {
         let l = await tickers();
         if (sym) l = l.filter(t => t.symbol === sym);
